@@ -1,12 +1,12 @@
 // 学生端 Web 真实浏览器 E2E（Playwright headless）
 // 覆盖：PWA登录页(两视口)、教师被拒、学生登录、录入联动+提交、我的-撤销、自动退出、pageerror、截图
 import { chromium, devices } from 'playwright-core'
+import { launchChromium } from './_browser.mjs'
 import { mkdirSync, writeFileSync } from 'node:fs'
 
 const BASE = process.env.PWA_BASE || 'http://127.0.0.1:3100'
 const OUT = 'docs/screenshots/student-live'
 mkdirSync(OUT, { recursive: true })
-const EXE = `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-mac-arm64/chrome-headless-shell`
 
 const STUDENT = { account: '文明礼仪监督员1', pw: '123456' }
 const TEACHER = { account: '8222088', pw: '8222088' }
@@ -246,7 +246,7 @@ async function runDesktopScreenshots(browser) {
 }
 
 async function run() {
-  const browser = await chromium.launch({ executablePath: EXE })
+  const browser = await launchChromium()
   try {
     await runViewportLogin(browser, 'iPhone 13')
     await runViewportLogin(browser, 'Pixel 5')

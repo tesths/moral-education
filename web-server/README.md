@@ -46,16 +46,19 @@
 
 ## 启动开发
 ```bash
-cd 德育管理
-pnpm install
-pnpm dev            # 开发模式 http://localhost:3000
+cd web-server
+pnpm install                          # Node ≥ 20（见 .nvmrc / engines）
+cp .dev.vars.example .dev.vars         # 可选：不建则默认用本地 SQLite
+pnpm dev                               # 开发模式 http://localhost:3000
 ```
-生产构建：
+生产构建（Node 版，可离线跑）：
 ```bash
 pnpm build
-node .output/server/index.mjs   # 默认 3000 端口，可 PORT=3100 node ...
+env -u DATABASE_URL node .output/server/index.mjs   # 默认 3000，可 PORT=3100 node ...；用本地 SQLite
 ```
-首次启动自动建表并写入演示数据。
+首次启动自动建表并写入演示数据（`data/deyu.db`）。连远端 Neon/Postgres 时在 `.dev.vars` 填 `DATABASE_URL`。
+
+> 🚚 换电脑 / 新机器从零搭建，见 [`../docs/换机迁移与交接指南.md`](../docs/换机迁移与交接指南.md)。
 
 ## 📱 教师端 PWA（添加到主屏幕）
 

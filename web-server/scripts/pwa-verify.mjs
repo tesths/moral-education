@@ -1,6 +1,7 @@
 // PWA 视口 + 安装引导验证（Playwright headless）
 // 用法: node scripts/pwa-verify.mjs
 import { chromium, devices } from 'playwright-core'
+import { launchChromium } from './_browser.mjs'
 import { mkdirSync } from 'node:fs'
 
 const BASE = process.env.PWA_BASE || 'http://localhost:3000'
@@ -20,8 +21,7 @@ async function login(page, account) {
 }
 
 async function run() {
-  const exe = process.env.PW_CHROME || `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-mac-arm64/chrome-headless-shell`
-  const browser = await chromium.launch({ executablePath: exe })
+  const browser = await launchChromium()
 
   // ---------- iPhone (Safari) ----------
   {

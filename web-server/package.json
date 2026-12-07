@@ -4,6 +4,10 @@
   "description": "德育管理系统 - 基于 Nuxt 4 + Nuxt UI 的德育评分管理",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "packageManager": "pnpm@11.17.0",
   "scripts": {
     "dev": "nuxt dev",
     "build": "nuxt build",

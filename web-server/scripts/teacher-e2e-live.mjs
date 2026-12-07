@@ -1,8 +1,8 @@
 import { chromium } from 'playwright-core'
+import { launchChromium } from './_browser.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 
-const EXE = process.env.HOME + '/Library/Caches/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-mac-arm64/chrome-headless-shell'
 const BASE = 'http://127.0.0.1:3100'
 const SHOTS = path.resolve('docs/screenshots/teacher-live')
 fs.mkdirSync(SHOTS, { recursive: true })
@@ -20,7 +20,7 @@ async function snap(page, name) {
   return 'docs/screenshots/teacher-live/' + name
 }
 
-const browser = await chromium.launch({ executablePath: EXE, headless: true })
+const browser = await launchChromium({ headless: true })
 
 async function newCtx(viewport) {
   return browser.newContext({ viewport: viewport || { width: 1440, height: 900 } })

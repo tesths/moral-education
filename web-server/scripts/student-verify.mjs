@@ -1,11 +1,11 @@
 // 学生端 PWA / 鉴权 / 自动登出 验证（Playwright headless）
 import { chromium, devices } from 'playwright-core'
+import { launchChromium } from './_browser.mjs'
 import { mkdirSync } from 'node:fs'
 
 const BASE = process.env.PWA_BASE || 'http://localhost:3000'
 const OUT = 'docs/pwa-screenshots'
 mkdirSync(OUT, { recursive: true })
-const EXE = `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1234/chrome-headless-shell-mac-arm64/chrome-headless-shell`
 
 const STUDENT = { account: '文明礼仪监督员1', password: '123456' }
 
@@ -18,7 +18,7 @@ async function loginStudent(page, acct = STUDENT.account, pw = STUDENT.password)
 }
 
 async function run() {
-  const browser = await chromium.launch({ executablePath: EXE })
+  const browser = await launchChromium()
   const results = []
 
   // ---- A. iPhone：学生端登录页 + 安装引导 + 登录后页面 ----

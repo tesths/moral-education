@@ -1,0 +1,11 @@
+# 本地开发环境变量示例。复制为 .dev.vars 后按需填写。
+#   cp .dev.vars.example .dev.vars
+# .dev.vars 已被 .gitignore 忽略，切勿提交真实密钥。
+#
+# 说明：
+# - 本地开发（SQLite）：不填 DATABASE_URL 即可，启动时自动用 data/deyu.db 并写入演示数据。
+# - 连线上/远端数据库（Neon/Postgres）：填 DATABASE_URL；此时不使用本地 SQLite。
+# - NUXT_JWT_SECRET：生产必须设置为随机长字符串；本地可不填（用默认值，仅限调试）。
+
+# DATABASE_URL=postgres://user:pass@host/db?sslmode=require
+# NUXT_JWT_SECRET=change-me-to-a-long-random-string
