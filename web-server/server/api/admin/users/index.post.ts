@@ -67,10 +67,11 @@ export default defineEventHandler(async (event) => {
 
   // 用户表与身份表在同一事务中写入；身份通过账号子查询取新用户 id，兼容 SQLite/Postgres
   const primary = roles.find((r) => r.is_primary) || roles[0]
+  const passwordHash = await hashPassword(b.password)
   const queries = [
     {
       text: 'INSERT INTO users(account,password_hash,name,role,grade_id,class_id) VALUES(?,?,?,?,?,?)',
-      params: [account, hashPassword(b.password), String(b.name).trim(), b.role || primary.role, primary.grade_id, primary.class_id],
+      params: [account, passwordHash, String(b.name).trim(), b.role || primary.role, primary.grade_id, primary.class_id],
     },
     ...roles.map((r) => ({
       text: 'INSERT INTO user_roles(user_id,role,grade_id,class_id,is_primary) VALUES((SELECT id FROM users WHERE account=?),?,?,?,?)',

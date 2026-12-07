@@ -76,9 +76,10 @@ export default defineEventHandler(async (event) => {
     ],
   }]
   if (b.password) {
+    const passwordHash = await hashPassword(b.password)
     queries.push({
       text: 'UPDATE users SET password_hash=? WHERE id=?',
-      params: [hashPassword(b.password), id],
+      params: [passwordHash, id],
     })
   }
   if (roles) {

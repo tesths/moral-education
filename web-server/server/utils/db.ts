@@ -465,15 +465,54 @@ const GRADE_ORDER = ['一年级', '二年级', '三年级', '四年级', '五年
 const SURNAMES = '赵钱孙李周吴郑王冯陈褚卫蒋沈韩杨朱秦尤许何吕施张孔曹严华金魏陶姜'
 const GIVEN = ['子轩', '雨桐', '浩然', '欣怡', '宇轩', '梓涵', '思远', '若曦', '俊杰', '梦琪', '嘉豪', '诗涵']
 
+/** 读取 settings 键值（表缺失时返回 undefined） */
+async function getSetting(db: DbAdapter, key: string): Promise<string | undefined> {
+  try {
+    const r = await db.prepare('SELECT value FROM settings WHERE key=?').get(key) as any
+    return r?.value
+  } catch {
+    return undefined
+  }
+}
+
+/** 写入 settings 键值（幂等 UPSERT，兼容 SQLite / Postgres） */
+async function setSetting(db: DbAdapter, key: string, value: string): Promise<void> {
+  try {
+    await db.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(key, value)
+  } catch {
+    // 迁移标记写入失败不阻断主流程；下次冷启动会重跑迁移（仍幂等）
+  }
+}
+
+/**
+ * 副班主任岗位迁移的完成标记。Postgres 下 ensureDeputySupport 每次冷启动都会执行
+ * 多条 ALTER TABLE（DROP/ADD CONSTRAINT，持 ACCESS EXCLUSIVE 锁）；并发冷启动会互相锁等待，
+ * 导致部分请求 500/503。用 settings 标记记录迁移已完成，之后冷启动直接跳过 DDL。
+ */
+const MIGRATION_DEPUTY_KEY = 'mig_deputy_support_v1'
+/** 数据库已完成初始化/迁移的全局标记（settings 键）。存在即跳过 ensureSeed 全部开销。 */
+const SEEDED_KEY = 'db_seeded_v1'
+
 async function ensureSeed(db: DbAdapter) {
   _seeding = true
   try {
+  // 快速短路：数据库已初始化/迁移完成（settings 标记存在）时，直接返回，
+  // 不再执行任何 DDL 或初始化查询。这使每次冷启动的开销降到「一次 settings 查询」以内，
+  // 避免并发冷启动时重复 DDL 持锁 / 大量初始查询导致的 500/503（Worker CPU 超限、行锁竞争）。
+  const seeded = await getSetting(db, SEEDED_KEY)
+  if (seeded === '1') return
+
   // 兼容性迁移：副班主任岗位（新增 classes.deputy_head_teacher_user_id 与角色枚举），幂等
-  await ensureDeputySupport(db)
+  const deputyDone = await getSetting(db, MIGRATION_DEPUTY_KEY)
+  if (deputyDone !== '1') {
+    await ensureDeputySupport(db)
+    await setSetting(db, MIGRATION_DEPUTY_KEY, '1')
+  }
   const c = (await db.prepare('SELECT COUNT(*) c FROM grades').get() as any)?.c
   if (Number(c) > 0) {
     await ensureDemoStaff(db)
     await ensureUserRoles(db)
+    await setSetting(db, SEEDED_KEY, '1')
     return
   }
 
@@ -503,13 +542,13 @@ async function ensureSeed(db: DbAdapter) {
   }
 
   const insUser = 'INSERT INTO users(account,password_hash,name,role,grade_id,class_id) VALUES(?,?,?,?,?,?)'
-  await db.prepare(insUser).run('admin', hashPassword('admin123'), '系统管理员', 'admin', null, null)
-  await db.prepare(insUser).run('principal', hashPassword('123456'), '校长', 'principal', null, null)
-  await db.prepare(insUser).run('moral', hashPassword('123456'), '德育主任', 'moral_director', null, null)
+  await db.prepare(insUser).run('admin', await hashPassword('admin123'), '系统管理员', 'admin', null, null)
+  await db.prepare(insUser).run('principal', await hashPassword('123456'), '校长', 'principal', null, null)
+  await db.prepare(insUser).run('moral', await hashPassword('123456'), '德育主任', 'moral_director', null, null)
   for (let i = 0; i < GRADE_ORDER.length; i++) {
-    await db.prepare(insUser).run(`g${i + 1}`, hashPassword('123456'), `${GRADE_ORDER[i]}年级主任`, 'grade_director', gradeIdMap[GRADE_ORDER[i]], null)
+    await db.prepare(insUser).run(`g${i + 1}`, await hashPassword('123456'), `${GRADE_ORDER[i]}年级主任`, 'grade_director', gradeIdMap[GRADE_ORDER[i]], null)
   }
-  await db.prepare(insUser).run('s1001', hashPassword('123456'), '学生检查员-示例', 'student', gradeIdMap['一年级'], classIdMap['一1班'])
+  await db.prepare(insUser).run('s1001', await hashPassword('123456'), '学生检查员-示例', 'student', gradeIdMap['一年级'], classIdMap['一1班'])
   await ensureDemoStaff(db)
 
   for (const r of RULE_DEFS) {
@@ -531,6 +570,7 @@ async function ensureSeed(db: DbAdapter) {
       .run(classIdMap[cn], null, dim.id, 'subtract', -deduct, `${dim.name}扣${deduct}分`, gdOfGrade(gradeIdMap[cls.grade]), shanghaiNow(new Date(Date.now() - (ci % 4) * 86400000)))
   }
   await ensureUserRoles(db)
+  await setSetting(db, SEEDED_KEY, '1')
   } finally {
     _seeding = false
   }

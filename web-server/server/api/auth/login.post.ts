@@ -1,5 +1,5 @@
 import { getDb } from '~~/server/utils/db'
-import { verifyPassword } from '~~/server/utils/password'
+import { verifyPassword, hashPassword, needsRehash } from '~~/server/utils/password'
 import { signToken } from '~~/server/utils/jwt'
 import { loadUserRoles, pickCurrentRole } from '~~/server/utils/session'
 import type { Role } from '~~/server/utils/access'
@@ -17,8 +17,15 @@ export default defineEventHandler(async (event) => {
   const user = await db.prepare('SELECT * FROM users WHERE account=?').get(account) as any
   if (!user) throw createError({ statusCode: 401, statusMessage: '账号或密码错误' })
   if (!user.active) throw createError({ statusCode: 403, statusMessage: '账号已停用' })
-  if (!verifyPassword(password, user.password_hash)) {
+  if (!(await verifyPassword(password, user.password_hash))) {
     throw createError({ statusCode: 401, statusMessage: '账号或密码错误' })
+  }
+  // 历史 bcrypt 哈希：登录成功后透明升级为 PBKDF2（此后走 Web Crypto 快路径，避免 CPU 超限 503）
+  if (needsRehash(user.password_hash)) {
+    try {
+      const newHash = await hashPassword(password)
+      await db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(newHash, user.id)
+    } catch { /* 升级失败不影响本次登录 */ }
   }
 
   const roles = await loadUserRoles(db, Number(user.id))

@@ -119,7 +119,7 @@ export default defineEventHandler(async (event) => {
         if (rowPassword) {
           queries.push({
             text: 'UPDATE users SET password_hash=? WHERE id=?',
-            params: [hashPassword(rowPassword), userId],
+            params: [await hashPassword(rowPassword), userId],
           })
         }
         // 整体替换身份列表，与用户表更新处于同一事务
@@ -127,7 +127,7 @@ export default defineEventHandler(async (event) => {
       } else {
         queries.push({
           text: 'INSERT INTO users(account,password_hash,name,role,grade_id,class_id) VALUES(?,?,?,?,?,?)',
-          params: [account, hashPassword(password), name, primary.role, primary.grade_id, primary.class_id],
+          params: [account, await hashPassword(password), name, primary.role, primary.grade_id, primary.class_id],
         })
       }
 
