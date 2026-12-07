@@ -1,0 +1,416 @@
+import { expect, open, test } from "nsh/test";
+
+// Stubbed backend responses matching the real REST contract.
+const loginBody = {
+  token: "test-token",
+  user: {
+    id: 7,
+    account: "s1001",
+    name: "张三",
+    role: "student",
+    grade_id: null,
+    class_id: null,
+    roleId: 1,
+    allRoles: [{ id: 1, role: "student", grade_id: null, class_id: null }],
+  },
+  roles: [{ id: 1, role: "student", grade_id: null, class_id: null }],
+  currentRoleId: 1,
+};
+
+const grades = [
+  { id: 1, name: "一年级" },
+  { id: 2, name: "二年级" },
+];
+const classes = [
+  { id: 11, name: "1班", grade_id: 1, grade_name: "一年级" },
+  { id: 21, name: "1班", grade_id: 2, grade_name: "二年级" },
+];
+const rules = [
+  { id: 101, name: "走廊追逐", type: "subtract", category: "纪律", default_score: 1, enabled: 1 },
+  { id: 102, name: "主动问好", type: "add", category: "礼仪", default_score: 2, enabled: 1 },
+  { id: 103, name: "课间", type: "subtract", category: "课间", default_score: 3, enabled: 1 },
+];
+
+const recordsList = [
+  {
+    id: 9001,
+    class_id: 11,
+    class_name: "1班",
+    rule_item_id: 101,
+    rule_name: "走廊追逐",
+    category: "纪律",
+    type: "subtract",
+    score: -1,
+    reason: "走廊跑动",
+    recorder_user_id: 7,
+    recorder_name: "张三",
+    recorder_role: "student",
+    status: "active",
+    created_at: "2026-11-30 10:00:00",
+  },
+];
+
+const network = () => ({
+  "POST https://deyu-stage.dididigu.com/api/auth/login": { body: loginBody },
+  "GET https://deyu-stage.dididigu.com/api/admin/grades": { body: grades },
+  "GET https://deyu-stage.dididigu.com/api/admin/classes": { body: classes },
+  "GET https://deyu-stage.dididigu.com/api/admin/rules?enabled=1": { body: rules },
+  "POST https://deyu-stage.dididigu.com/api/records": { body: { id: 12345 } },
+  "GET https://deyu-stage.dididigu.com/api/records?limit=100&offset=0": { body: recordsList },
+});
+
+test("监督员登录并提交一条扣分", async () => {
+  const app = await open("./App.tsx", { network: network() });
+
+  // Login screen shows
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+
+  // Record page appears
+  await app.waitFor("录入评分");
+
+  // Choose grade -> class (Select opens as list; press trigger then item title)
+  await app.press("id:grade-select");
+  await app.press("role:option[一年级]");
+  await app.press("id:class-select");
+  await app.press("role:option[1班]");
+
+  // Choose a subtract rule and a score
+  // type defaults to subtract; open the project select
+  await app.press("选择项目");
+  await app.press("role:option[走廊追逐（1分）]");
+  await app.press("id:score-0-1");
+
+  // Submit
+  await app.press("id:submit-btn");
+
+  // A submit request was made
+  const posts = app.requests().filter((r) => r.method === "POST" && r.url.endsWith("/api/records"));
+  expect(posts.length).toBe(1);
+  const body = JSON.parse(posts[0].body || "{}");
+  expect(body.class_id).toBe(11);
+  expect(body.type).toBe("subtract");
+  expect(body.score).toBe(1);
+  expect(body.rule_item_id).toBe(101);
+});
+
+test("登录失败显示错误提示", async () => {
+  const net = {
+    ...network(),
+    "POST https://deyu-stage.dididigu.com/api/auth/login": {
+      status: 401,
+      body: { statusMessage: "账号或密码错误" },
+    },
+  };
+  const app = await open("./App.tsx", { network: net });
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "wrong");
+  await app.keyboard.press("Enter");
+  await app.waitFor("账号或密码错误");
+  // still on the login screen
+  expect(app.shows("id:account")).toBe(true);
+});
+
+test("未选班级不能提交", async () => {
+  const app = await open("./App.tsx", { network: network() });
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("录入评分");
+  // press submit with nothing chosen
+  await app.press("id:submit-btn");
+  await app.waitFor("请先选择班级");
+  // no record was created
+  const posts = app.requests().filter((r) => r.method === "POST" && r.url.endsWith("/api/records"));
+  expect(posts.length).toBe(0);
+});
+
+test("加分类型提交", async () => {
+  const app = await open("./App.tsx", { network: network() });
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("录入评分");
+
+  await app.press("id:grade-select");
+  await app.press("role:option[一年级]");
+  await app.press("id:class-select");
+  await app.press("role:option[1班]");
+
+  // switch to add
+  await app.press("id:type-add");
+  await app.press("选择项目");
+  await app.press("role:option[主动问好（2分）]");
+  await app.press("id:score-0-2");
+  await app.press("id:submit-btn");
+
+  const posts = app.requests().filter((r) => r.method === "POST" && r.url.endsWith("/api/records"));
+  expect(posts.length).toBe(1);
+  const body = JSON.parse(posts[0].body || "{}");
+  expect(body.type).toBe("add");
+  expect(body.score).toBe(2);
+  expect(body.rule_item_id).toBe(102);
+});
+
+test("一次提交多条记录", async () => {
+  const app = await open("./App.tsx", { network: network() });
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("录入评分");
+
+  await app.press("id:grade-select");
+  await app.press("role:option[一年级]");
+  await app.press("id:class-select");
+  await app.press("role:option[1班]");
+
+  // first entry: pick rule + a fixed score level
+  await app.press("选择项目");
+  await app.press("role:option[走廊追逐（1分）]");
+  await app.press("id:score-0-1");
+
+  // add a second entry row
+  await app.press("添加一项");
+  await app.waitFor("text:选择项目");
+  await app.press("text:选择项目");
+  await app.press("role:option[课间（3分）]");
+  // second row's score chip — there are two score pickers now; press the 1.5 chip of the last row.
+  // Both rows share the same score chip testIDs; press the visible 1.5 that belongs to row 2.
+  const beforeCount = app.requests().length;
+  // Use the second occurrence: press the last "1.5" chip by pressing by label may be ambiguous;
+  // simplest: set row2 score to 1.5 via its chip (score-1.5 appears twice; press first then it re-renders)
+  await app.press("id:score-1-1.5");
+  await app.press("id:submit-btn");
+
+  const posts = app.requests().filter((r) => r.method === "POST" && r.url.endsWith("/api/records"));
+  expect(posts.length).toBe(2);
+  const bodies = posts.map((p) => JSON.parse(p.body || "{}"));
+  expect(bodies.some((b) => b.rule_item_id === 101 && b.score === 1)).toBe(true);
+});
+
+test("切换年级会清空已选班级", async () => {
+  const app = await open("./App.tsx", { network: network() });
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("录入评分");
+
+  await app.press("id:grade-select");
+  await app.press("role:option[一年级]");
+  await app.press("id:class-select");
+  await app.press("role:option[1班]");
+  await app.waitFor("1班");
+
+  // change grade -> class should reset to placeholder
+  await app.press("id:grade-select");
+  await app.press("role:option[二年级]");
+  await app.waitFor("选择班级");
+  expect(app.texts().join()).not.toContain("1班");
+});
+
+test("只能从模板选：未选模板不能提交", async () => {
+  const app = await open("./App.tsx", { network: network() });
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("录入评分");
+
+  await app.press("id:grade-select");
+  await app.press("role:option[一年级]");
+  await app.press("id:class-select");
+  await app.press("role:option[1班]");
+  // 填了分值但没选项目模板 -> 不能提交
+  await app.press("id:score-0-1");
+  await app.press("id:submit-btn");
+  await app.waitFor("请选择项目并选择分值");
+  const posts = app.requests().filter((r) => r.method === "POST" && r.url.endsWith("/api/records"));
+  expect(posts.length).toBe(0);
+});
+
+test("加分类无模板时不能提交（无自定义输入）", async () => {
+  // 后端只返回扣分模板，没有加分模板
+  const net = {
+    ...network(),
+    "GET https://deyu-stage.dididigu.com/api/admin/rules?enabled=1": {
+      body: [{ id: 101, name: "走廊追逐", type: "subtract", category: "纪律", default_score: 1, enabled: 1 }],
+    },
+  };
+  const app = await open("./App.tsx", { network: net });
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("录入评分");
+  await app.press("id:type-add");
+  await app.wait(300);
+  // 提示应出现，且项目下拉里没有任何“自定义”选项
+  await app.waitUntil(() => app.texts().some((t) => t.includes("暂无加分项模板")), { timeout: 5000 });
+  const texts = app.texts().join();
+  expect(texts).not.toContain("自定义");
+  // 选班级 + 填分值 + 提交 -> 被拦截
+  await app.press("id:grade-select");
+  await app.press("role:option[一年级]");
+  await app.press("id:class-select");
+  await app.press("role:option[1班]");
+  await app.press("id:score-0-1");
+  await app.press("id:submit-btn");
+  await app.waitFor("请选择项目并选择分值");
+  expect(app.requests().filter((r) => r.method === "POST" && r.url.endsWith("/api/records")).length).toBe(0);
+});
+
+test("分值只有 0.5/1/1.5/2 四档（无 0）", async () => {
+  const app = await open("./App.tsx", { network: network() });
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("录入评分");
+  // 四个档位按钮都存在
+  expect(app.shows("id:score-0-0.5")).toBe(true);
+  expect(app.shows("id:score-0-1")).toBe(true);
+  expect(app.shows("id:score-0-1.5")).toBe(true);
+  expect(app.shows("id:score-0-2")).toBe(true);
+  // 没有 0 档
+  expect(app.shows("id:score-0-0")).toBe(false);
+});
+
+test("我的记录展示并可撤销", async () => {
+  const net: Record<string, any> = {
+    ...network(),
+    "POST https://deyu-stage.dididigu.com/api/records/9001/void": () => ({ body: { ok: true } }),
+  };
+  const app = await open("./App.tsx", { network: net });
+
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("录入评分");
+
+  // Go to 我的 tab
+  await app.press("我的");
+  await app.waitFor("我提交的");
+
+  // Record is listed
+  await app.waitFor("走廊追逐");
+  expect(app.texts().join()).toContain("-1");
+
+  // Void it
+  await app.press("label:撤销这条记录");
+  await app.waitFor("已作废");
+});
+
+test("选择模板后自动带出合法默认分值（少点一次）", async () => {
+  const app = await open("./App.tsx", { network: network() });
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("录入评分");
+
+  await app.press("id:grade-select");
+  await app.press("role:option[一年级]");
+  await app.press("id:class-select");
+  await app.press("role:option[1班]");
+
+  // 走廊追逐默认 1 分（合法档位）→ 选模板后应自动选中 1 分，直接提交即可
+  await app.press("选择项目");
+  await app.press("role:option[走廊追逐（1分）]");
+  await app.press("id:submit-btn");
+
+  const posts = app.requests().filter((r) => r.method === "POST" && r.url.endsWith("/api/records"));
+  expect(posts.length).toBe(1);
+  const body = JSON.parse(posts[0].body || "{}");
+  expect(body.rule_item_id).toBe(101);
+  expect(body.score).toBe(1);
+});
+
+test("『我的』只显示本人提交，不含他人记录", async () => {
+  const otherStudentRecord = {
+    id: 8888,
+    class_id: 11,
+    class_name: "1班",
+    rule_item_id: 101,
+    rule_name: "别人的扣分",
+    category: "纪律",
+    type: "subtract",
+    score: -2,
+    reason: "别人的",
+    recorder_user_id: 999, // 另一个学生
+    recorder_name: "李四",
+    recorder_role: "student",
+    status: "active",
+    created_at: "2026-11-30 09:00:00",
+  };
+  const net = {
+    ...network(),
+    "GET https://deyu-stage.dididigu.com/api/records?limit=100&offset=0": {
+      body: [...recordsList, otherStudentRecord],
+    },
+  };
+  const app = await open("./App.tsx", { network: net });
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("录入评分");
+
+  await app.press("我的");
+  await app.waitFor("我提交的");
+  await app.waitFor("走廊追逐");
+  const texts = app.texts().join();
+  expect(texts).toContain("走廊追逐"); // 本人的
+  expect(texts).not.toContain("别人的扣分"); // 他人的不应出现
+});
+
+test("空闲 30 分钟后自动退出登录（静默回登录页）", async () => {
+  const app = await open("./App.tsx", { network: network(), clock: {} });
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("录入评分");
+  expect(app.shows("id:account")).toBe(false);
+
+  // 快进 31 分钟（无任何操作）→ 触发 30 分钟空闲退出
+  await app.clock!.runFor(31 * 60 * 1000);
+  await app.waitFor("id:account");
+
+  // 会话已被清除
+  expect(app.storage()["deyu.token"]).toBeUndefined();
+});
+
+test("登录后有操作会重置空闲计时，不会中途退出", async () => {
+  const app = await open("./App.tsx", { network: network(), clock: {} });
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("录入评分");
+
+  // 快进 20 分钟
+  await app.clock!.runFor(20 * 60 * 1000);
+  // 做一次操作（切到「我的」再切回「录入」），重置空闲计时
+  await app.press("我的");
+  await app.waitFor("我提交的");
+  await app.press("录入");
+  await app.waitFor("录入评分");
+
+  // 再快进 20 分钟（距上次操作 20 分钟，仍在 30 分钟阈值内）
+  await app.clock!.runFor(20 * 60 * 1000);
+  // 仍然登录中，未回到登录页
+  expect(app.shows("id:account")).toBe(false);
+  expect(app.shows("录入评分")).toBe(true);
+
+  // 再空闲 31 分钟才退出
+  await app.clock!.runFor(31 * 60 * 1000);
+  await app.waitFor("id:account");
+});

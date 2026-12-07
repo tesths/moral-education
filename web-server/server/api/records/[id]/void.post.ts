@@ -1,0 +1,26 @@
+import { requireUser } from '~~/server/utils/session'
+import { getDb } from '~~/server/utils/db'
+import { canVoidRecord } from '~~/server/utils/access'
+
+export default defineEventHandler(async (event) => {
+  const user = await requireUser(event)
+  const id = Number(getRouterParam(event, 'id'))
+  if (!Number.isInteger(id) || id <= 0) {
+    throw createError({ statusCode: 400, statusMessage: '记录 ID 非法' })
+  }
+
+  const db = await getDb(event)
+  const record = await db.prepare('SELECT id, recorder_user_id, status FROM records WHERE id=?').get(id) as any
+  if (!record) throw createError({ statusCode: 404, statusMessage: '记录不存在' })
+
+  // admin 可作废任意记录；其他角色只能撤销本人提交的记录
+  if (!canVoidRecord(user) && record.recorder_user_id !== user.id) {
+    throw createError({ statusCode: 403, statusMessage: '无权限撤销该记录' })
+  }
+
+  // 已作废的记录重复撤销按幂等成功处理
+  if (record.status !== 'void') {
+    await db.prepare("UPDATE records SET status='void' WHERE id=? AND status='active'").run(id)
+  }
+  return { ok: true }
+})

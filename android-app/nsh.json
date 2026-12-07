@@ -1,0 +1,31 @@
+{
+  "name": "德育监督",
+  "id": "com.diyu.inspector",
+  "version": "0.8.1",
+  "build": 8,
+  "tailwind": {
+    "colors": {
+      "success": "#16a34a",
+      "success-soft": "#dcfce7",
+      "danger": "#dc2626",
+      "danger-soft": "#fee2e2"
+    },
+    "radius": {
+      "field": 12,
+      "card": 18,
+      "sheet": 24
+    },
+    "breakpoints": {
+      "tablet": 600,
+      "wide": 900
+    }
+  },
+  "capabilities": {
+    "network": {
+      "hosts": [
+        "deyu-stage.dididigu.com",
+        "*.dididigu.com"
+      ]
+    }
+  }
+}

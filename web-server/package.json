@@ -1,0 +1,48 @@
+{
+  "name": "deyu-management",
+  "version": "2.0.0",
+  "description": "德育管理系统 - 基于 Nuxt 4 + Nuxt UI 的德育评分管理",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev",
+    "build": "nuxt build",
+    "preview": "nuxt preview",
+    "build:cf": "DEPLOY_TARGET=cloudflare nuxt build && node scripts/patch-wrangler.mjs",
+    "cf:dev": "cf dev --port 8787",
+    "cf:typegen": "cf workers types",
+    "deploy:cf": "pnpm build:cf && cd .output/server && wrangler deploy --config wrangler.json && cd ../.. && bash scripts/sync-static.sh",
+    "sync-static": "bash scripts/sync-static.sh",
+    "deploy": "pnpm build:cf && wrangler deploy",
+    "postinstall": "nuxt prepare",
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:nuxt": "vitest run --project nuxt",
+    "test:e2e": "vitest run --project e2e",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
+    "@nuxt/ui": "^4.13.1",
+    "bcryptjs": "^2.4.3",
+    "jsonwebtoken": "^9.0.2",
+    "nuxt": "^4.7.0",
+    "pg": "^8.23.1",
+    "tailwindcss": "^4.1.0",
+    "vue": "^3.5.0",
+    "vue-router": "^4.5.0",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@iconify-json/lucide": "^1.2.161",
+    "@nuxt/test-utils": "^4.4.0",
+    "@types/pg": "^8.23.1",
+    "@vitest/coverage-v8": "^5.1.1",
+    "@vue/test-utils": "^2.6.0",
+    "cf": "1.0.0-rc.6",
+    "happy-dom": "^21.0.4",
+    "playwright-core": "^1.50.0",
+    "vitest": "^5.1.1",
+    "wrangler": "^4.169.0"
+  }
+}

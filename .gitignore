@@ -1,0 +1,33 @@
+# 顶层无差别忽略（子项目各自 .gitignore 更细）
+.DS_Store
+**/.DS_Store
+
+# 依赖与构建产物
+node_modules/
+**/node_modules/
+.nuxt/
+**/.output/
+**/.wrangler/
+**/.cloudflare/
+**/coverage/
+*.log
+
+# 安卓构建与工具链
+android-app/.nsh/
+android-app/target/
+
+# 本地环境与密钥（勿提交）
+.dev.vars
+.env
+.env.*
+**/.dev.vars
+**/.dev.vars.*
+
+# SQLite 运行库（数据备份见 web-server/data）
+data/*.db
+data/*.db-*
+data/*.db.bak*
+data/*.db.*
+**/data/*.db
+**/data/*.db-*
+**/data/*.db.bak*

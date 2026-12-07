@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>离线 · 德育管理系统</title>
+    <style>
+      :root { color-scheme: light; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; height: 100%; }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+        background: linear-gradient(160deg, #0f52c5 0%, #4147d1 100%);
+        color: #fff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        text-align: center;
+      }
+      .card {
+        max-width: 360px;
+        width: 100%;
+      }
+      .icon {
+        width: 84px; height: 84px; margin: 0 auto 20px;
+        border-radius: 22px;
+        background: rgba(255,255,255,0.14);
+        display: flex; align-items: center; justify-content: center;
+        font-size: 40px;
+      }
+      h1 { font-size: 20px; margin: 0 0 10px; font-weight: 700; }
+      p { font-size: 14px; line-height: 1.6; margin: 0 0 24px; opacity: 0.9; }
+      button {
+        appearance: none; border: 0; cursor: pointer;
+        background: #fff; color: #0f52c5;
+        font-size: 16px; font-weight: 600;
+        padding: 14px 28px; border-radius: 999px;
+        min-height: 48px; width: 100%;
+        -webkit-tap-highlight-color: transparent;
+      }
+      button:active { transform: scale(0.98); }
+      .hint { margin-top: 18px; font-size: 12px; opacity: 0.7; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="icon" aria-hidden="true">📶</div>
+      <h1>当前处于离线状态</h1>
+      <p>德育管理系统需要网络才能录入与查询。请检查手机网络（Wi‑Fi 或移动数据）后重试。</p>
+      <button onclick="location.reload()">重新加载</button>
+      <p class="hint">已录入未同步的内容请联网后重新提交</p>
+    </div>
+  </body>
+</html>

@@ -1,0 +1,13 @@
+node_modules/
+.nuxt/
+.output/
+.wrangler/
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+data/*.db
+data/*.db-*
+coverage/
+*.log
+.DS_Store

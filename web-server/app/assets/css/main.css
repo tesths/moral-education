@@ -1,0 +1,82 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+/* ============================================================
+   品牌主色：深红（学校主题色，中国红 / 暗红）
+   用 Nuxt UI 的语义色变量直接覆盖 primary，
+   保持学校既有的红色主题识别度。
+   ============================================================ */
+:root {
+  /* primary -> 深红色阶（学校主题色） */
+  --ui-color-primary-50: #fdf2f2;
+  --ui-color-primary-100: #fbe1e1;
+  --ui-color-primary-200: #f6c5c5;
+  --ui-color-primary-300: #ee9a9a;
+  --ui-color-primary-400: #e26a6a;
+  --ui-color-primary-500: #cf3a3a;
+  --ui-color-primary-600: #b91c1c;
+  --ui-color-primary-700: #991616;
+  --ui-color-primary-800: #7f1717;
+  --ui-color-primary-900: #6b1616;
+  --ui-color-primary-950: #420b0b;
+
+  /* error 与学校主色同为红色语义，统一到深红色阶，避免扣分等出现刺眼的亮红 */
+  --ui-color-error-50: #fdf2f2;
+  --ui-color-error-100: #fbe1e1;
+  --ui-color-error-200: #f6c5c5;
+  --ui-color-error-300: #ee9a9a;
+  --ui-color-error-400: #e26a6a;
+  --ui-color-error-500: #cf3a3a;
+  --ui-color-error-600: #b91c1c;
+  --ui-color-error-700: #991616;
+  --ui-color-error-800: #7f1717;
+  --ui-color-error-900: #6b1616;
+  --ui-color-error-950: #420b0b;
+
+  /* 品牌色快捷变量：供少数需要直接引用的自定义区域使用 */
+  --brand-primary: var(--ui-color-primary-600);
+  --brand-primary-dark: var(--ui-color-primary-800);
+  /* 稍微放大圆角，界面更柔和，适合校园管理场景 */
+  --ui-radius: 0.5rem;
+}
+
+/* 表头不换行，避免「学生 / 分值」等短表头被挤成两行 */
+table thead th {
+  white-space: nowrap;
+}
+
+/* ============ 平板 / 触屏操作优化 ============ */
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+/* 去掉点击 300ms 延迟、禁止双击缩放（孩子误触不会放大）；
+   input/textarea 除外，保留长按选择文字的能力 */
+button, a, [role="button"], input, select, textarea, summary {
+  touch-action: manipulation;
+}
+button, a, [role="button"], summary {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* 通用触控按钮：保证至少 44px 的触摸热区 */
+.touch-btn {
+  min-height: 44px;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+/* 录入表单的步骤标题 */
+.step-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ui-text-muted);
+  margin-bottom: 0.5rem;
+}
+
+/* 适配 iPad 底部横条安全区 */
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
