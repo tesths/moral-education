@@ -33,3 +33,11 @@ data/*.db.*
 **/data/*.db
 **/data/*.db-*
 **/data/*.db.bak*
+
+# ===== 真实学校数据 / 个人信息，公开仓库不包含（本地保留）=====
+docs/05-参考资料与数据/*.xlsx
+web-server/backups/
+# 自动截图含真实姓名/班级数据，不入公开仓库
+**/pwa-screenshots/
+web-server/docs/screenshots/
+android-app/docs/live-test/
