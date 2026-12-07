@@ -1,0 +1,110 @@
+# 构建安卓学生端 APK —— GitHub Actions 自动打包
+#
+# 触发：
+#   - 手动触发（Actions 页面 Run workflow）
+#   - push 到 main 且改动 android-app/ 时
+#   - 打 tag（v*）
+#
+# 产物：artifact「deyu-android-apk」含 德育监督.apk
+# 说明文档：docs/02-部署与运维/GitHub-Actions自动打包APK.md
+name: Build Android APK
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths:
+      - 'android-app/**'
+      - '.github/workflows/android-apk.yml'
+    tags: ['v*']
+
+jobs:
+  build-apk:
+    # NSH 官方矩阵：nsh package --target android 可在 Linux / macOS / Windows 上完成。
+    # 这里用 ubuntu（免费、快）；如需再出 iOS 再加 macos job。
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android-app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          # setup-android 会把 ANDROID_HOME / ANDROID_SDK_ROOT 写入后续步骤的环境变量
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
+
+      - name: Install NSH
+        run: |
+          # 官方安装脚本：装到 ~/.nsh 并链接 ~/.local/bin/nsh
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          nsh --version
+
+      - name: Prefetch Android runtime (component)
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          # Linux 上的发行包不含 android 运行时，作为 component 首次使用会下载（约 289MB）；
+          # 这里提前拉取，失败可早发现网络问题。
+          nsh component add android || true
+          nsh component list | sed -n '1,12p'
+
+      - name: nsh check / build / test
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          nsh check
+          nsh build
+          nsh test
+
+      - name: Package APK (debug signing)
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          # 默认使用 debug keystore（~/.android/debug.keystore，首次自动创建）。
+          # 若配置了 release keystore secrets，则打正式签名包（见下方 if）。
+          nsh package App.tsx --target android --out .nsh/out
+          ls -la .nsh/out
+          echo "APK 产物：" && ls -la .nsh/out/*.apk
+
+      # —— 可选：正式签名（需在仓库 Settings→Secrets 配置 AndroidRelease*）——
+      # 启用方式：把下面 step 的 if 条件取消注释，并删除上面 debug 打包 step。
+      # - name: Package APK (release signing)
+      #   if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      #   env:
+      #     NSH_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      #   run: |
+      #     export PATH="$HOME/.local/bin:$PATH"
+      #     echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > /tmp/release.keystore
+      #     nsh package App.tsx --target android --out .nsh/out \
+      #       --keystore /tmp/release.keystore \
+      #       --key-alias "${{ secrets.ANDROID_KEY_ALIAS }}"
+      #     rm -f /tmp/release.keystore
+
+      - name: Verify APK signature & alignment
+        run: |
+          APK=$(ls .nsh/out/*.apk | head -1)
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
+          echo "使用 build-tools: $BT"
+          echo "== apksigner verify =="
+          "${BT}apksigner" verify --verbose "$APK" || true
+          echo "== zipalign check =="
+          "${BT}zipalign" -c -v 4 "$APK" || true
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: deyu-android-apk
+          path: android-app/.nsh/out/*.apk
+          if-no-files-found: error
+          retention-days: 30

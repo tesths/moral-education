@@ -24,6 +24,7 @@
 | 大陆访问速度优化 | 优化记录 | [web-server/docs/大陆访问速度优化.md](../web-server/docs/大陆访问速度优化.md) |
 | 大陆访问加速论证（第二轮） | 方案论证 | [web-server/docs/大陆访问加速-方案论证-第二轮.md](../web-server/docs/大陆访问加速-方案论证-第二轮.md) |
 | **JWT 密钥说明** | 部署必读：严禁默认密钥 | [JWT密钥说明.md](02-部署与运维/JWT密钥说明.md) |
+| **GitHub Actions 自动打包 APK** | CI 自动出安卓包 + Web CI 门禁 | [GitHub-Actions自动打包APK.md](02-部署与运维/GitHub-Actions自动打包APK.md) |
 
 ## 03 · 测试报告
 | 文档 | 说明 | 位置 |

@@ -72,6 +72,10 @@ nsh run App.tsx --target android --device <serial>    # 热更新安装
 
 发布签名（应用市场/正式分发）：`nsh package App.tsx --target android --keystore <release.keystore>`。
 
+## CI 自动打包（GitHub Actions）
+仓库已内置工作流 `.github/workflows/android-apk.yml`：推送到 GitHub 后在 Actions 页面手动 Run（或 push 到 main 改到 `android-app/` 时）自动在 `ubuntu-latest` 上 `nsh check/build/test` + 打 APK，产物在 Artifacts 下载。
+详见 [`../docs/02-部署与运维/GitHub-Actions自动打包APK.md`](../docs/02-部署与运维/GitHub-Actions自动打包APK.md)。
+
 ## 演示账号
 | 角色 | 账号 | 密码 |
 |---|---|---|
