@@ -25,6 +25,7 @@
               icon="i-lucide-user-round"
               size="lg"
               class="w-full"
+              :disabled="!ready"
               data-testid="account"
             />
           </UFormField>
@@ -36,6 +37,7 @@
               icon="i-lucide-lock-keyhole"
               size="lg"
               class="w-full"
+              :disabled="!ready"
               data-testid="password"
             />
           </UFormField>
@@ -54,6 +56,7 @@
             block
             size="lg"
             icon="i-lucide-log-in"
+            :disabled="!ready"
             :loading="loading"
             data-testid="login-btn"
           >登 录</UButton>
@@ -86,8 +89,11 @@ const account = ref('')
 const password = ref('')
 const error = ref('')
 const loading = ref(false)
+const ready = ref(false)
+onMounted(() => { ready.value = true })
 
 async function onLogin() {
+  if (!ready.value || loading.value) return
   error.value = ''
   if (!account.value || !password.value) {
     error.value = '请输入账号和密码'

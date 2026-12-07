@@ -76,9 +76,15 @@ try {
 
   const student = await open({ width: 390, height: 844 })
   await student.clock.install()
-  await student.goto(`${base}/login`)
+  // Verify first login with SSR already visible and client JS still loading.
+  await student.route('**/_nuxt/*.js', async (route) => {
+    await new Promise(resolve => setTimeout(resolve, 250))
+    await route.continue()
+  })
+  await student.goto(`${base}/login`, { waitUntil: 'commit' })
   await login(student, 's1001', '123456')
   await student.waitForURL(`${base}/record`)
+  await student.unrouteAll({ behavior: 'wait' })
   await student.getByTestId('grade-select').locator('option').nth(1).waitFor({ state: 'attached' })
   assert.deepEqual(await student.getByTestId('grade-select').locator('option:not([disabled])').allTextContents(), ['一年级'])
   await student.getByTestId('grade-select').selectOption({ label: '一年级' })

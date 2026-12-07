@@ -47,7 +47,7 @@
 ## 启动开发
 ```bash
 cd web-server
-pnpm install                          # Node ≥ 20（见 .nvmrc / engines）
+pnpm install                          # Node 24（见 .nvmrc）
 cp .dev.vars.example .dev.vars         # 可选：不建则默认用本地 SQLite
 pnpm dev                               # 开发模式 http://localhost:3000
 ```

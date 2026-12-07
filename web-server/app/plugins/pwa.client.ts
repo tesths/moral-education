@@ -22,6 +22,10 @@ export default defineNuxtPlugin(() => {
     let stored: string | null = null
     try { stored = localStorage.getItem(BUILD_KEY) } catch {}
     if (stored === APP_BUILD) return // 已是当前版本，无需自愈
+    if (stored === null) {
+      try { localStorage.setItem(BUILD_KEY, APP_BUILD) } catch {}
+      return
+    }
 
     // 版本不一致：清掉旧 SW 与缓存，只做一次整页刷新（防循环）
     const alreadyReloaded = (() => { try { return sessionStorage.getItem(RELOAD_KEY) === APP_BUILD } catch { return false } })()
