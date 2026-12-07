@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { normalizeRecordDate } from '~~/server/utils/recordDate'
 
-const NOW = new Date(2026, 10, 28, 14, 30, 15) // 2026-11-28 14:30:15 本地时间
+const NOW = new Date('2026-11-28T14:30:15+08:00')
 
 describe('normalizeRecordDate', () => {
   it('未传/空/非法 => 默认当天（带当前时分秒）', () => {

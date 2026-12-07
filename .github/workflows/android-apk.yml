@@ -44,8 +44,9 @@ jobs:
 
       - name: Install NSH
         run: |
-          # 官方安装脚本：装到 ~/.nsh 并链接 ~/.local/bin/nsh
-          curl -fsSL https://nsh.dev/install.sh | sh
+          export NSH_VERSION=v0.7.2
+          curl -fsSLo "$RUNNER_TEMP/install-nsh.sh" "https://github.com/longbridge/nsh/releases/download/$NSH_VERSION/install.sh"
+          sh "$RUNNER_TEMP/install-nsh.sh"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
           nsh --version
@@ -94,9 +95,9 @@ jobs:
           BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)
           echo "使用 build-tools: $BT"
           echo "== apksigner verify =="
-          "${BT}apksigner" verify --verbose "$APK" || true
+          "${BT}apksigner" verify --verbose "$APK"
           echo "== zipalign check =="
-          "${BT}zipalign" -c -v 4 "$APK" || true
+          "${BT}zipalign" -c -v 4 "$APK"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
