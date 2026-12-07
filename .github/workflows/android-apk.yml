@@ -40,10 +40,7 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           # setup-android 会把 ANDROID_HOME / ANDROID_SDK_ROOT 写入后续步骤的环境变量
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
       - name: Install NSH
         run: |
