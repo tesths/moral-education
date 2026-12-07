@@ -8,7 +8,7 @@ export default defineEventHandler(async (event) => {
   const body = await readBody(event)
   const account = (body?.account || '').toString().trim()
   const password = (body?.password || '').toString()
-  // 登录入口：'student'=学生端入口（仅允许文明礼仪监督员）; 'teacher'/空=教师端（允许除 student 外的角色）
+  // Android 传 portal=student。网页统一登录后按返回的当前身份进入对应页面。
   const portal = (body?.portal || '').toString().trim()
   if (!account || !password) {
     throw createError({ statusCode: 400, statusMessage: '请输入账号和密码' })
@@ -41,14 +41,8 @@ export default defineEventHandler(async (event) => {
     class_id: user.class_id ?? null,
   })
 
-  // 入口角色白名单：仅当明确从「学生端入口」登录（portal=student）时校验——
-  // 该入口只允许 student 登录，其它账号一律拒绝且不签发 token。
-  // 不传 portal（教师端 / 旧客户端 / API 直连）时保持原有行为（允许任意角色），保证向后兼容。
   if (portal === 'student' && current.role !== 'student') {
     throw createError({ statusCode: 403, statusMessage: '本入口仅限文明礼仪监督员账号登录' })
-  }
-  if (portal === 'teacher' && current.role === 'student') {
-    throw createError({ statusCode: 403, statusMessage: '监督员请使用「德育监督」Android 客户端登录' })
   }
 
   const cfg = useRuntimeConfig(event)

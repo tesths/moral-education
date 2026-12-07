@@ -26,11 +26,11 @@ describe('登录页 组件', () => {
     expect(wrapper.text()).toContain('请输入账号和密码')
   })
 
-  it('演示账号提示可见，学生端引导指向 Android 客户端', async () => {
+  it('演示账号提示可见，所有账号共用一个登录表单', async () => {
     const wrapper = await mountSuspended(LoginPage)
     expect(wrapper.text()).toContain('admin')
     expect(wrapper.text()).toContain('g1')
-    expect(wrapper.text()).toContain('Android 客户端')
+    expect(wrapper.findAll('form')).toHaveLength(1)
     expect(wrapper.find('a[href="/student/login"]').exists()).toBe(false)
   })
 })

@@ -1,6 +1,6 @@
 # 测试报告 · 学生端 Web（文明礼仪监督员）真实浏览器端到端测试
 
-> 历史报告：学生端 Web 已于 2026-12-07 退役，监督员现使用 Android 客户端；本文记录退役前的验证结果。
+> 本报告记录旧版 `/student` 独立入口的验收。当前教师和监督员共用 `/login`，可用 `pnpm build && node scripts/web-login-verify.mjs` 验收。
 
 - **被测系统**：德育系统 · 学生端 Web（/student）
 - **测试类型**：Playwright Headless Chromium 真实浏览器端到端（黑盒为主 + 关键代码核对）

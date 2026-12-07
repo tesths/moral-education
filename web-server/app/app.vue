@@ -1,6 +1,6 @@
 <template>
   <UApp :toaster="{ position: 'top-right', expand: true, duration: 4000 }">
-    <NuxtLayout>
+    <NuxtLayout v-if="authReady || isLoginPage" :name="layout">
       <NuxtPage />
     </NuxtLayout>
     <!-- PWA：安装到桌面引导（可关闭，关闭后一段时间不再提示） -->
@@ -11,47 +11,20 @@
 </template>
 
 <script setup lang="ts">
-import { ANDROID_STUDENT_LOGIN, retiredStudentRedirect } from '~/utils/studentPortal'
+import { authRedirect } from '~/composables/useAuthUtils'
 
-// 首屏的登录态跳转放在水合完成之后，避免 SSR（无 localStorage）与客户端跳转不一致触发 hydration mismatch。
-onMounted(() => {
-  if (!import.meta.client) return
-  const path = useRoute().path
-  const token = localStorage.getItem('deyu_token')
-  let role = ''
-  try {
-    const u = localStorage.getItem('deyu_user')
-    role = u ? (JSON.parse(u).role || '') : ''
-  } catch { role = '' }
+const { token, user, initFromStorage } = useAuth()
+const { currentRoute } = useRouter()
+const authReady = ref(false)
+const isLoginPage = computed(() => currentRoute.value.name === 'login')
+const layout = computed(() => !isLoginPage.value && user.value?.role === 'student' ? 'student' : undefined)
 
-  const retiredRedirect = retiredStudentRedirect(path, role)
-  if (retiredRedirect) {
-    if (role === 'student') {
-      localStorage.removeItem('deyu_token')
-      localStorage.removeItem('deyu_user')
-      localStorage.removeItem('deyu_roles')
-    }
-    navigateTo(retiredRedirect)
-    return
-  }
-
-  // 教师端首屏
-  if (token && path === '/login') {
-    if (role === 'student') {
-      localStorage.removeItem('deyu_token')
-      localStorage.removeItem('deyu_user')
-      localStorage.removeItem('deyu_roles')
-      navigateTo(ANDROID_STUDENT_LOGIN)
-      return
-    }
-    navigateTo('/')
-  } else if (!token && path !== '/login') {
-    navigateTo('/login')
-  } else if (token && role === 'student' && path !== '/login') {
-    localStorage.removeItem('deyu_token')
-    localStorage.removeItem('deyu_user')
-    localStorage.removeItem('deyu_roles')
-    navigateTo(ANDROID_STUDENT_LOGIN)
-  }
+// 首屏受保护页面等待浏览器恢复身份，避免 SSR 用空身份挂载错误页面。
+onMounted(async () => {
+  initFromStorage()
+  const { path, matched } = currentRoute.value
+  const redirect = matched.length && authRedirect(path, token.value, user.value)
+  if (redirect) await navigateTo(redirect, { replace: true })
+  authReady.value = true
 })
 </script>

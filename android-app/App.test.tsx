@@ -114,23 +114,111 @@ test("登录失败显示错误提示", async () => {
   expect(app.shows("id:account")).toBe(true);
 });
 
-test("登录和读取基础数据在入口故障时切换到 Worker 备用域名", async () => {
+test("入口不可用时显示连接错误且不请求 Worker 域名", async () => {
   const net = {
     ...network(),
     "POST https://deyu-stage.dididigu.com/api/auth/login": {
       status: 522,
       body: { statusMessage: "入口连接超时" },
     },
-    "POST https://deyu-worker.dididigu.com/api/auth/login": { body: loginBody },
-    "GET https://deyu-stage.dididigu.com/api/admin/grades": {
-      status: 522,
-      body: { statusMessage: "入口连接超时" },
-    },
-    "GET https://deyu-worker.dididigu.com/api/admin/grades": { body: grades },
-    "GET https://deyu-worker.dididigu.com/api/admin/classes": { body: classes },
-    "GET https://deyu-worker.dididigu.com/api/admin/rules?enabled=1": { body: rules },
   };
   const app = await open("./App.tsx", { network: net });
+
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("入口连接超时");
+  expect(app.shows("id:account")).toBe(true);
+
+  const requests = app.requests();
+  expect(requests.map(({ method, url }) => `${method} ${url}`)).toEqual([
+    "POST https://deyu-stage.dididigu.com/api/auth/login",
+  ]);
+  expect(JSON.parse(requests[0].body || "{}").portal).toBe("student");
+});
+
+test("登录超时后仍可从香港入口重新登录", async () => {
+  const loginRoute = "POST https://deyu-stage.dididigu.com/api/auth/login";
+  let loginRequests = 0;
+  const app = await open("./App.tsx", {
+    clock: {},
+    network: {
+      ...network(),
+      [loginRoute]: () => ({ body: loginBody, delay: ++loginRequests === 1 ? 20_000 : 0 }),
+    },
+  });
+
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.clock!.runFor(16_000);
+  await app.waitFor("网络超时，请检查网络");
+  expect(loginRequests).toBe(1);
+
+  await app.press("id:login-btn");
+  await app.waitFor("录入评分");
+  await app.clock!.runFor(5_000);
+  expect(loginRequests).toBe(2);
+  expect(app.requests().every(({ url }) => url.startsWith("https://deyu-stage.dididigu.com/"))).toBe(true);
+});
+
+test("香港入口恢复后手动重试即可读取评分基础数据", async () => {
+  const gradesUrl = "https://deyu-stage.dididigu.com/api/admin/grades";
+  let gradeRequests = 0;
+  const app = await open("./App.tsx", {
+    network: {
+      ...network(),
+      [`GET ${gradesUrl}`]: () => ++gradeRequests === 1
+        ? { status: 503, body: { statusMessage: "入口暂不可用" } }
+        : { body: grades },
+    },
+  });
+
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("入口暂不可用");
+  expect(gradeRequests).toBe(1);
+
+  await app.press("重试");
+  await app.waitUntil(() => !app.shows("入口暂不可用"));
+  await app.press("id:grade-select");
+  await app.waitFor("一年级");
+  expect(gradeRequests).toBe(2);
+  expect(app.requests().every(({ url }) => url.startsWith("https://deyu-stage.dididigu.com/"))).toBe(true);
+});
+
+test("升级后从香港入口恢复使用过旧备用地址的会话", async () => {
+  const app = await open("./App.tsx", {
+    storage: {
+      "deyu.baseUrl": "https://deyu-worker.dididigu.com",
+      "deyu.token": loginBody.token,
+      "deyu.user": JSON.stringify(loginBody.user),
+    },
+    network: network(),
+  });
+
+  await app.waitFor("录入评分");
+  await app.press("id:grade-select");
+  await app.waitFor("一年级");
+  expect(app.storage()["deyu.baseUrl"]).toBe("https://deyu-stage.dididigu.com");
+  const requests = app.requests();
+  expect(requests.some(({ method, url }) => method === "GET" && url.endsWith("/api/admin/grades"))).toBe(true);
+  expect(requests.every(({ url }) => url.startsWith("https://deyu-stage.dididigu.com/"))).toBe(true);
+});
+
+test("恢复用户明确设置的其他服务器地址", async () => {
+  const customBase = "https://deyu-test.dididigu.com";
+  const net = Object.fromEntries(Object.entries(network()).map(([route, response]) => [
+    route.replace("https://deyu-stage.dididigu.com", customBase), response,
+  ]));
+  const app = await open("./App.tsx", {
+    storage: { "deyu.baseUrl": customBase },
+    network: net,
+  });
 
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
@@ -139,22 +227,8 @@ test("登录和读取基础数据在入口故障时切换到 Worker 备用域名
   await app.waitFor("录入评分");
   await app.press("id:grade-select");
   await app.waitFor("一年级");
-
-  const requests = app.requests();
-  expect(
-    requests.some(
-      (r) =>
-        r.method === "POST" &&
-        r.url === "https://deyu-worker.dididigu.com/api/auth/login",
-    ),
-  ).toBe(true);
-  expect(
-    requests.some(
-      (r) =>
-        r.method === "GET" &&
-        r.url === "https://deyu-worker.dididigu.com/api/admin/grades",
-    ),
-  ).toBe(true);
+  expect(app.storage()["deyu.baseUrl"]).toBe(customBase);
+  expect(app.requests().every(({ url }) => url.startsWith(`${customBase}/`))).toBe(true);
 });
 
 test("未选班级不能提交", async () => {

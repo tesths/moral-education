@@ -6,7 +6,7 @@
 // 自动注销所有旧 SW、清空所有 cache，并整页刷新一次，让新版彻底接管。
 // APP_BUILD 与 public/sw.js 的 CACHE_VERSION 同步递增。
 
-const APP_BUILD = 'deyu-build-2026-12-07-10'
+const APP_BUILD = 'deyu-build-2026-12-07-11'
 const BUILD_KEY = 'deyu_app_build'
 const RELOAD_KEY = 'deyu_sw_heal_reloaded'
 

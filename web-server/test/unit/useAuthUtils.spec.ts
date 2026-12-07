@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatScore, filterClassesForRole, ROLE_LABEL, ROLE_OPTIONS, isMenuActive, menuFor, canRecord, canVoidRecord, isSchoolWide } from '~~/app/composables/useAuthUtils'
+import { authRedirect, formatScore, filterClassesForRole, ROLE_LABEL, ROLE_OPTIONS, isMenuActive, menuFor, canRecord, canVoidRecord, isSchoolWide, type AuthUser } from '~~/app/composables/useAuthUtils'
 
 describe('formatScore', () => {
   it('加分带 +', () => {
@@ -89,8 +89,8 @@ describe('menuFor（按角色菜单 / 路由白名单同源）', () => {
     expect(menuFor(undefined)).toEqual([])
   })
 
-  it('所有角色都含工作台', () => {
-    for (const role of ROLE_OPTIONS.map((o) => o.value)) {
+  it('教职角色都含工作台', () => {
+    for (const role of ROLE_OPTIONS.map((o) => o.value).filter((role) => role !== 'student')) {
       expect(tos(role)[0]).toBe('/')
     }
   })
@@ -115,8 +115,33 @@ describe('menuFor（按角色菜单 / 路由白名单同源）', () => {
     expect(tos('head_teacher')).toEqual(['/', '/records', '/stats'])
   })
 
-  it('student：工作台/评分录入/记录查询，无统计', () => {
-    expect(tos('student')).toEqual(['/', '/record', '/records'])
+  it('student：评分录入/本人记录', () => {
+    expect(tos('student')).toEqual(['/record', '/mine'])
+  })
+})
+
+describe('统一登录与页面访问', () => {
+  const student = { id: 1, account: 's1', name: '监督员', role: 'student', grade_id: 1, class_id: null } satisfies AuthUser
+  const staff = { ...student, id: 2, account: 't1', name: '教师', role: 'moral_director' } satisfies AuthUser
+
+  it('未登录或只有令牌时，可以停在登录页，受保护页面跳回登录', () => {
+    expect(authRedirect('/login/', null, null)).toBeUndefined()
+    expect(authRedirect('/login', 'token', null)).toBeUndefined()
+    expect(authRedirect('/record', 'token', null)).toBe('/login')
+  })
+
+  it('监督员从统一入口进入录入，只能访问录入和本人记录', () => {
+    expect(authRedirect('/login', 'token', student)).toBe('/record')
+    expect(authRedirect('/', 'token', student)).toBe('/record')
+    expect(authRedirect('/admin', 'token', student)).toBe('/record')
+    expect(authRedirect('/record/', 'token', student)).toBeUndefined()
+    expect(authRedirect('/mine', 'token', student)).toBeUndefined()
+  })
+
+  it('教师从同一入口进入工作台，可按角色访问原有录入页面', () => {
+    expect(authRedirect('/login', 'token', staff)).toBe('/')
+    expect(authRedirect('/mine', 'token', staff)).toBe('/')
+    expect(authRedirect('/record', 'token', staff)).toBeUndefined()
   })
 })
 

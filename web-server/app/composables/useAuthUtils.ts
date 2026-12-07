@@ -79,6 +79,21 @@ export interface MenuItem {
   label: string
 }
 
+/** 当前身份登录后进入的页面。 */
+export function homeForRole(role: Role | null | undefined): string {
+  return role === 'student' ? '/record' : '/'
+}
+
+/** 首屏和页面导航使用同一套登录与角色规则。 */
+export function authRedirect(path: string, token: string | null, user: AuthUser | null): string | undefined {
+  const page = path.replace(/\/$/, '') || '/'
+  const signedIn = !!token && !!user && Object.hasOwn(ROLE_LABEL, user.role)
+  if (!signedIn) return page === '/login' ? undefined : '/login'
+
+  if (menuFor(user).some((item) => isMenuActive(page, item.to))) return
+  return homeForRole(user.role)
+}
+
 /**
  * 按角色返回可见菜单，顺序即导航顺序。
  * - admin：工作台、记录查询、周/月统计、后台管理（不录入）
@@ -86,16 +101,16 @@ export interface MenuItem {
  * - moral_director：工作台、评分录入、整年级加减分、记录查询、周/月统计（可录任意年级/班级）
  * - grade_director：工作台、整年级加减分、记录查询、周/月统计（仅本年级）
  * - head_teacher：工作台、记录查询、周/月统计
- * - student：工作台、评分录入、记录查询（可检查任意班级）
+ * - student：评分录入、本人记录（只可检查获授权的班级）
  */
 export function menuFor(user: AuthUser | null | undefined): MenuItem[] {
   if (!user) return []
+  if (user.role === 'student') return [
+    { to: '/record', label: '录入' },
+    { to: '/mine', label: '我的' },
+  ]
   const items: MenuItem[] = [{ to: '/', label: '工作台' }]
   switch (user.role) {
-    case 'student':
-      items.push({ to: '/record', label: '评分录入' })
-      items.push({ to: '/records', label: '记录查询' })
-      break
     case 'grade_director':
       items.push({ to: '/grade-record', label: '整年级加减分' })
       items.push({ to: '/records', label: '记录查询' })

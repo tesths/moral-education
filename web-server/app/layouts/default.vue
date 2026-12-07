@@ -20,7 +20,7 @@
       <template #right>
         <div class="flex items-center gap-2">
           <UDropdownMenu v-if="user" :items="userMenu" :content="{ align: 'end' }">
-            <UButton color="neutral" variant="ghost" size="sm" class="touch-btn" :ui="{ trailingIcon: 'size-4' }">
+            <UButton color="neutral" variant="ghost" size="sm" class="touch-btn" :ui="{ trailingIcon: 'size-4' }" data-testid="role-switcher">
               <UAvatar :name="user.name" size="xs" color="primary" />
               <span class="hidden md:inline font-medium whitespace-nowrap">
                 {{ user.name }} · {{ ROLE_LABEL[user.role] }}
@@ -38,7 +38,7 @@
             variant="ghost"
             size="sm"
             class="touch-btn hidden sm:inline-flex whitespace-nowrap"
-            @click="logout"
+            @click="logout()"
           >退出</UButton>
         </div>
       </template>
@@ -71,7 +71,7 @@
 </template>
 
 <script setup lang="ts">
-import { ROLE_LABEL, isMenuActive, menuFor, type RoleInfo } from '~/composables/useAuthUtils'
+import { ROLE_LABEL, homeForRole, isMenuActive, menuFor, type RoleInfo } from '~/composables/useAuthUtils'
 
 const { user, roles, logout, initFromStorage, switchRole } = useAuth()
 const route = useRoute()
@@ -130,9 +130,9 @@ const userMenu = computed(() => {
       checked: isCurrent,
       onSelect: isCurrent ? undefined : async () => {
         try {
-          await switchRole(r.id)
+          const next = await switchRole(r.id)
           // 切换后菜单/工作台/权限都按新身份重算：整页刷新确保页面数据重新拉取
-          await reloadNuxtApp()
+          if (next) reloadNuxtApp({ path: homeForRole(next.role), force: true })
         } catch (e) {
           console.error('切换身份失败', e)
           window.alert('切换身份失败，请重试')

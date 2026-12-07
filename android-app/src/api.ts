@@ -1,12 +1,12 @@
 // API client for 德育管理系统 backend.
 // All protected endpoints take `Authorization: Bearer <token>`.
-// Base URL is configurable; defaults to the staging deployment.
+// Base URL is configurable and defaults to the Hong Kong entry point.
 
 import { Storage } from "nsh";
 
 export const DEFAULT_BASE_URL = "https://deyu-stage.dididigu.com";
-const FALLBACK_BASE_URL = "https://deyu-worker.dididigu.com";
 const REQUEST_TIMEOUT_MS = 15000;
+const LEGACY_WORKER_BASE_URL = "https://deyu-worker.dididigu.com";
 
 const BASE_KEY = "deyu.baseUrl";
 const TOKEN_KEY = "deyu.token";
@@ -114,8 +114,14 @@ export function getUser() {
 }
 
 export async function loadSession(): Promise<void> {
-  const savedBase = await Storage.getItem(BASE_KEY);
-  if (savedBase) baseUrl = savedBase;
+  const savedBase = (await Storage.getItem(BASE_KEY))?.replace(/\/+$/, "");
+  if (savedBase === LEGACY_WORKER_BASE_URL) {
+    // Older builds could persist the direct Worker after a failover.
+    baseUrl = DEFAULT_BASE_URL;
+    await Storage.setItem(BASE_KEY, DEFAULT_BASE_URL).catch(() => {});
+  } else if (savedBase) {
+    baseUrl = savedBase;
+  }
   const t = await Storage.getItem(TOKEN_KEY);
   const u = await Storage.getItem(USER_KEY);
   if (t && u) {
@@ -165,55 +171,6 @@ async function fetchWithTimeout(url: string, init: RequestInit): Promise<Respons
   }
 }
 
-function isGatewayFailure(status: number): boolean {
-  return status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 526);
-}
-
-function canUseFallback(allowFallback: boolean): boolean {
-  return allowFallback && baseUrl === DEFAULT_BASE_URL;
-}
-
-// The Worker hostname bypasses the Hong Kong VPS entrance. Only explicitly
-// selected calls may use it; record mutations are never retried automatically.
-interface FetchResult {
-  response: Response;
-  base: string;
-}
-
-async function fetchWithFallback(
-  path: string,
-  init: RequestInit,
-  allowFallback: boolean,
-): Promise<FetchResult> {
-  const primaryUrl = baseUrl + path;
-  if (!canUseFallback(allowFallback)) {
-    return { response: await fetchWithTimeout(primaryUrl, init), base: baseUrl };
-  }
-
-  let primaryResponse: Response | undefined;
-  let primaryError: unknown;
-  try {
-    primaryResponse = await fetchWithTimeout(primaryUrl, init);
-    if (!isGatewayFailure(primaryResponse.status)) {
-      return { response: primaryResponse, base: baseUrl };
-    }
-  } catch (e) {
-    primaryError = e;
-  }
-
-  try {
-    return {
-      response: await fetchWithTimeout(FALLBACK_BASE_URL + path, init),
-      base: FALLBACK_BASE_URL,
-    };
-  } catch {
-    if (primaryError) throw primaryError;
-    // Preserve the original gateway response so the caller can show its
-    // status/message if both routes are unavailable.
-    return { response: primaryResponse!, base: baseUrl };
-  }
-}
-
 async function request<T>(
   path: string,
   options: { method?: string; body?: unknown; auth?: boolean } = {},
@@ -223,27 +180,11 @@ async function request<T>(
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (auth && token) headers.Authorization = `Bearer ${token}`;
 
-  let res: Response;
-  try {
-    const result = await fetchWithFallback(
-      path,
-      {
-        method,
-        headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-      },
-      method === "GET",
-    );
-    res = result.response;
-    // Keep the current session on the working route after a VPS gateway
-    // failure. The persisted preference remains unchanged for the next boot.
-    if (result.base !== baseUrl && baseUrl === DEFAULT_BASE_URL) {
-      baseUrl = result.base;
-    }
-  } catch (e) {
-    if (e instanceof ApiError) throw e;
-    throw new ApiError(0, "网络连接失败，请检查网络或服务器地址");
-  }
+  const res = await fetchWithTimeout(baseUrl + path, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 
   if (!res.ok) {
     let msg = `请求失败 (${res.status})`;
@@ -267,42 +208,11 @@ async function request<T>(
 export async function login(account: string, password: string, base?: string): Promise<LoginResult> {
   const targetBase = (base || baseUrl).replace(/\/+$/, "");
   // login must not depend on stored token
-  let res: Response;
-  let resolvedBase = targetBase;
-  try {
-    // Login is safe to repeat at the alternate host because it creates no
-    // application record; this also lets users sign in if the VPS is offline.
-    if (targetBase === DEFAULT_BASE_URL) {
-      const currentBase = baseUrl;
-      baseUrl = targetBase;
-      try {
-        const result = await fetchWithFallback(
-          "/api/auth/login",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify({ account, password, portal: "student" }),
-          },
-          true,
-        );
-        res = result.response;
-        resolvedBase = result.base;
-      } finally {
-        // Preserve a successful fallback route for the session. Otherwise
-        // the first post-login request would immediately hit the failed VPS.
-        if (resolvedBase === targetBase) baseUrl = currentBase;
-      }
-    } else {
-      res = await fetchWithTimeout(targetBase + "/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ account, password, portal: "student" }),
-      });
-    }
-  } catch (e) {
-    if (e instanceof ApiError) throw e;
-    throw new ApiError(0, "网络连接失败，请检查网络或服务器地址");
-  }
+  const res = await fetchWithTimeout(targetBase + "/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ account, password, portal: "student" }),
+  });
   if (!res.ok) {
     let msg = res.status === 401 ? "账号或密码错误" : `登录失败 (${res.status})`;
     try {
@@ -314,7 +224,7 @@ export async function login(account: string, password: string, base?: string): P
     throw new ApiError(res.status, msg);
   }
   const data = (await res.json()) as LoginResult;
-  await persist(resolvedBase, data.token, data.user);
+  await persist(targetBase, data.token, data.user);
   return data;
 }
 

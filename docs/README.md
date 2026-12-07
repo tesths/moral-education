@@ -32,7 +32,7 @@
 |---|---|---|
 | **最终轮全端验收总报告（历史）** | Web 教师端与学生端旧实现的验收记录 | [最终轮全端验收总报告.md](03-测试报告/最终轮全端验收总报告.md) |
 | 网页端/教师端 真实浏览器测试报告 | 本轮最后测试 | [测试报告-网页教师端-真实浏览器.md](../web-server/docs/测试报告-网页教师端-真实浏览器.md) |
-| 学生端 Web 真实浏览器测试报告（历史） | Web 学生端停用前的验收记录 | [测试报告-学生端Web-真实浏览器.md](../web-server/docs/测试报告-学生端Web-真实浏览器.md) |
+| 学生端 Web 真实浏览器测试报告（历史） | 统一登录之前的独立入口验收记录 | [测试报告-学生端Web-真实浏览器.md](../web-server/docs/测试报告-学生端Web-真实浏览器.md) |
 | 安卓端 最终轮测试报告 | 本轮最后测试 | [android-app/docs/测试报告-安卓端-最终轮.md](../android-app/docs/测试报告-安卓端-最终轮.md) |
 | 安卓测试报告（历史·真机） | Android API35 模拟器验证 | [android-app/docs/安卓测试报告.md](../android-app/docs/安卓测试报告.md) |
 | Code-Review 整改报告 | 2026-12-02 代码复审与遗留项 | [2026-12-02-Code-Review整改报告.md](03-测试报告/2026-12-02-Code-Review整改报告.md) |
@@ -41,14 +41,14 @@
 | 文档 | 说明 | 位置 |
 |---|---|---|
 | 教师端 PWA 安装与分发 | 老师手机添加到主屏图文指引 | [web-server/docs/教师端PWA安装与分发说明.md](../web-server/docs/教师端PWA安装与分发说明.md) |
-| 学生端 Android 使用与安装 | 文明礼仪监督员 Android 客户端说明 | [web-server/docs/学生端使用与安装说明.md](../web-server/docs/学生端使用与安装说明.md) |
+| 监督员登录与 Android 安装 | 网页统一登录及 Android 客户端说明 | [web-server/docs/学生端使用与安装说明.md](../web-server/docs/学生端使用与安装说明.md) |
 
 > **如何复跑这些真实浏览器测试**（需先起本地服务 `:3100`）：
 > ```bash
 > cd web-server
 > env -u DATABASE_URL PORT=3100 node .output/server/index.mjs &   # 本地 SQLite 构建
 > node scripts/teacher-e2e-live.mjs      # 教师端 E2E（截图 → docs/screenshots/teacher-live/）
-> node scripts/student-verify.mjs         # 确认旧 Web 学生入口提示 Android 客户端
+> node scripts/web-login-verify.mjs     # 统一登录与监督员录分，脚本启动独立演示库
 > ```
 
 ## 05 · 参考资料与数据

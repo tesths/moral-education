@@ -16,6 +16,10 @@ export default defineEventHandler(async (event) => {
     where.push(`r.class_id IN (${scope.map(() => '?').join(',')})`)
     params.push(...scope)
   }
+  if (q.mine === '1') {
+    where.push('r.recorder_user_id=?')
+    params.push(user.id)
+  }
   const from = q.from as string | undefined
   const to = q.to as string | undefined
   const grade_id = q.grade_id as string | undefined

@@ -36,7 +36,9 @@ describe('useAuth (nuxt env)', () => {
     expect(u.role).toBe('admin')
     expect(a.token.value).toBe('tk-123')
     expect(a.isLoggedIn.value).toBe(true)
-    expect(fetchMock).toHaveBeenCalledWith('/api/auth/login', expect.objectContaining({ method: 'POST' }))
+    expect(fetchMock).toHaveBeenCalledWith('/api/auth/login', {
+      method: 'POST', body: { account: 'admin', password: 'pw' },
+    })
   })
 
   it('fetchMe 更新 user', async () => {
@@ -243,7 +245,50 @@ describe('useAuth (nuxt env)', () => {
     expect(JSON.parse(localStorage.getItem('deyu_roles')!)).toEqual(ROLES)
   })
 
+  it('退出后返回的切换身份响应不会恢复会话', async () => {
+    const { Comp, getAuth } = makeHarness()
+    await mountSuspended(Comp)
+    const a = getAuth()
+    a.token.value = 'tk-old'
+    let resolve!: (value: unknown) => void
+    fetchMock.mockReturnValueOnce(new Promise((r) => { resolve = r }))
+
+    const switched = a.switchRole(12)
+    await a.logout()
+    resolve({ token: 'tk-switched', user: { role: 'head_teacher' }, roles: ROLES })
+
+    await expect(switched).resolves.toBeUndefined()
+    expect(a.isLoggedIn.value).toBe(false)
+    expect(localStorage.getItem('deyu_token')).toBeNull()
+  })
+
+  it('切换身份后，旧身份的个人信息和 401 响应不影响新会话', async () => {
+    const { Comp, getAuth } = makeHarness()
+    await mountSuspended(Comp)
+    const a = getAuth()
+    a.token.value = 'tk-old'
+    let resolveMe!: (value: unknown) => void
+    let rejectApi!: (reason: Error) => void
+    fetchMock.mockReturnValueOnce(new Promise((resolve) => { resolveMe = resolve }))
+    fetchMock.mockReturnValueOnce(new Promise((_resolve, reject) => { rejectApi = reject }))
+    fetchMock.mockResolvedValueOnce({ token: 'tk-switched', user: { role: 'head_teacher' }, roles: ROLES })
+
+    const oldMe = a.fetchMe()
+    const oldApi = a.api('/api/records')
+    await a.switchRole(12)
+    resolveMe({ user: { role: 'grade_director' }, roles: [ROLES[0]] })
+    const rejected = expect(oldApi).rejects.toThrow('旧会话失效')
+    rejectApi(Object.assign(new Error('旧会话失效'), { statusCode: 401 }))
+
+    await Promise.all([oldMe, rejected])
+    expect(a.user.value.role).toBe('head_teacher')
+    expect(localStorage.getItem('deyu_token')).toBe('tk-switched')
+    expect(JSON.parse(localStorage.getItem('deyu_user')!)).toMatchObject({ role: 'head_teacher' })
+  })
+
   it('initFromStorage 恢复 roles', async () => {
+    localStorage.setItem('deyu_token', 'tk-storage')
+    localStorage.setItem('deyu_user', JSON.stringify({ role: 'grade_director' }))
     localStorage.setItem('deyu_roles', JSON.stringify(ROLES))
     const { Comp, getAuth } = makeHarness()
     await mountSuspended(Comp)
@@ -256,6 +301,8 @@ describe('useAuth (nuxt env)', () => {
   })
 
   it('initFromStorage 遇到损坏的 roles JSON 时忽略、不抛错', async () => {
+    localStorage.setItem('deyu_token', 'tk-storage')
+    localStorage.setItem('deyu_user', JSON.stringify({ role: 'grade_director' }))
     localStorage.setItem('deyu_roles', '{not-json')
     const { Comp, getAuth } = makeHarness()
     await mountSuspended(Comp)

@@ -20,16 +20,24 @@ export function useAuth() {
 
   function initFromStorage() {
     if (!import.meta.client) return
-    const t = localStorage.getItem('deyu_token')
-    const u = localStorage.getItem('deyu_user')
-    const r = localStorage.getItem('deyu_roles')
-    if (t) token.value = t
-    if (u) { try { user.value = JSON.parse(u) } catch {} }
-    if (r) { try { roles.value = JSON.parse(r) } catch {} }
+    token.value = localStorage.getItem('deyu_token')
+    try {
+      user.value = token.value ? JSON.parse(localStorage.getItem('deyu_user') || 'null') : null
+    } catch {
+      user.value = null
+    }
+    try {
+      const stored = user.value ? JSON.parse(localStorage.getItem('deyu_roles') || '[]') : []
+      roles.value = Array.isArray(stored) ? stored : []
+    } catch {
+      roles.value = []
+    }
   }
 
-  async function login(account: string, password: string, portal?: 'student' | 'teacher') {
-    const r = await $fetch<any>('/api/auth/login', { method: 'POST', body: { account, password, portal } })
+  async function login(account: string, password: string) {
+    const r = await $fetch<{ token: string, user: AuthUser, roles: RoleInfo[] }>('/api/auth/login', {
+      method: 'POST', body: { account, password },
+    })
     token.value = r.token
     user.value = r.user
     roles.value = Array.isArray(r.roles) ? r.roles : []
@@ -38,9 +46,11 @@ export function useAuth() {
   }
 
   async function fetchMe() {
+    const sessionToken = token.value
     const r = await $fetch<any>('/api/auth/me', {
-      headers: token.value ? { authorization: `Bearer ${token.value}` } : {},
+      headers: sessionToken ? { authorization: `Bearer ${sessionToken}` } : {},
     })
+    if (token.value !== sessionToken) return r
     user.value = r.user
     roles.value = Array.isArray(r.roles)
       ? r.roles
@@ -51,11 +61,15 @@ export function useAuth() {
 
   /** 切换当前身份：后端校验归属并签发携带新 roleId 的 token */
   async function switchRole(roleId: number) {
-    const r = await $fetch<any>('/api/auth/switch-role', {
+    const sessionToken = token.value
+    if (!sessionToken) return
+    const r = await $fetch<{ token: string, user: AuthUser, roles: RoleInfo[] }>('/api/auth/switch-role', {
       method: 'POST',
-      headers: token.value ? { authorization: `Bearer ${token.value}` } : {},
+      headers: { authorization: `Bearer ${sessionToken}` },
       body: { roleId },
     })
+    // 退出或另一次身份切换期间发出的旧请求不能恢复之前的会话。
+    if (token.value !== sessionToken) return
     token.value = r.token
     user.value = r.user
     roles.value = Array.isArray(r.roles) ? r.roles : []
@@ -63,22 +77,23 @@ export function useAuth() {
     return r.user
   }
 
-  function logout(redirectTo: string = '/login') {
+  function logout() {
     token.value = null
     user.value = null
     roles.value = []
     persist()
-    navigateTo(redirectTo)
+    return navigateTo('/login', { replace: true })
   }
 
   /** 统一带 token 的请求封装 */
   async function api<T = any>(path: string, opts: any = {}): Promise<T> {
     const headers: Record<string, string> = { ...(opts.headers || {}) }
-    if (token.value) headers.authorization = `Bearer ${token.value}`
+    const sessionToken = token.value
+    if (sessionToken) headers.authorization = `Bearer ${sessionToken}`
     try {
       return await $fetch<T>(path, { ...opts, headers })
     } catch (e: any) {
-      if (e?.statusCode === 401) logout()
+      if (e?.statusCode === 401 && token.value === sessionToken) logout()
       const msg = e?.statusMessage || e?.data?.statusMessage || e?.message || '请求失败'
       throw new Error(msg)
     }
