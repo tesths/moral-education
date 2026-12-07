@@ -76,18 +76,13 @@ import { usePwaInstall } from '~/composables/usePwaInstall'
 
 const { shouldShow, canPrompt, platform, displayPlatform, isInAppBrowser, promptInstall } = usePwaInstall()
 
-// 只在登录页、工作台首页、学生端页面提示，避免在录入/查询等操作页打扰
+// 只在登录页和工作台首页提示，避免在录入/查询等操作页打扰
 const route = useRoute()
 const onEligiblePage = computed(() =>
   route.path === '/' ||
-  route.path === '/login' ||
-  route.path === '/student' ||
-  route.path.startsWith('/student/'),
+  route.path === '/login',
 )
-// 学生端页面显示「德育监督」品牌，其余显示「德育教师端」
-const appName = computed(() =>
-  route.path === '/student' || route.path.startsWith('/student/') ? '德育监督' : '德育教师端',
-)
+const appName = '德育教师端'
 const show = computed(() => shouldShow.value && onEligiblePage.value)
 
 // 稍延迟出现，避免与首屏加载抢注意力

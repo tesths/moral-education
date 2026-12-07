@@ -6,13 +6,19 @@ cd "$(dirname "$0")/.."
 VPS="${VPS:-root@45.125.19.193}"
 DEST="/var/www/deyu-static"
 
-echo "[sync-static] 打包 .output/public/{_nuxt,templates}"
-tar -czf /tmp/nuxt-static.tgz -C .output/public _nuxt templates
+if [[ ! -d .output/public/_nuxt ]]; then
+  echo "[sync-static] missing .output/public/_nuxt; run pnpm build:cf first" >&2
+  exit 1
+fi
 
-echo "[sync-static] 上传到 $VPS:/tmp"
-scp -o BatchMode=yes -o ConnectTimeout=20 /tmp/nuxt-static.tgz "$VPS:/tmp/nuxt-static.tgz"
+echo "[sync-static] 先上传新资源；保留旧哈希文件，避免已打开页面丢失代码分块"
+ssh -o BatchMode=yes -o ConnectTimeout=20 "$VPS" "mkdir -p '$DEST/_nuxt' '$DEST/templates'"
+rsync -az --delay-updates -e "ssh -o BatchMode=yes -o ConnectTimeout=20" \
+  .output/public/_nuxt/ "$VPS:$DEST/_nuxt/"
 
-echo "[sync-static] 远端解压到 $DEST"
-ssh -o BatchMode=yes "$VPS" "rm -rf $DEST/* && mkdir -p $DEST && tar -xzf /tmp/nuxt-static.tgz -C $DEST && du -sh $DEST && ls $DEST/_nuxt | wc -l"
+if [[ -d .output/public/templates ]]; then
+  rsync -az --delay-updates -e "ssh -o BatchMode=yes -o ConnectTimeout=20" \
+    .output/public/templates/ "$VPS:$DEST/templates/"
+fi
 
-echo "[sync-static] 完成"
+echo "[sync-static] 上传完成；远端资源目录保持可用，旧哈希文件未删除"

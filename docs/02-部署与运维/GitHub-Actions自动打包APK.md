@@ -69,7 +69,7 @@
 
 - **缓存 NSH 运行时**：加 `actions/cache` 缓存 `~/.nsh` 与 `~/.android/debug.keystore`，二次构建更快。
 - **发布 Release**：tag `v*` 时用 `softprops/action-gh-release` 把 APK 附到 Release，便于分发。
-- **Web 端 CI**：另建 job 在 `web-server/` 跑 `pnpm install && pnpm test`（144 测试），PR 门禁。
+- **Web 端 CI**：另建 job 在 `web-server/` 跑 `pnpm install && pnpm test`，作为 PR 门禁。
 
 ## 七、验证状态
 

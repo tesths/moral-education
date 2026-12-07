@@ -114,6 +114,49 @@ test("登录失败显示错误提示", async () => {
   expect(app.shows("id:account")).toBe(true);
 });
 
+test("登录和读取基础数据在入口故障时切换到 Worker 备用域名", async () => {
+  const net = {
+    ...network(),
+    "POST https://deyu-stage.dididigu.com/api/auth/login": {
+      status: 522,
+      body: { statusMessage: "入口连接超时" },
+    },
+    "POST https://deyu-worker.dididigu.com/api/auth/login": { body: loginBody },
+    "GET https://deyu-stage.dididigu.com/api/admin/grades": {
+      status: 522,
+      body: { statusMessage: "入口连接超时" },
+    },
+    "GET https://deyu-worker.dididigu.com/api/admin/grades": { body: grades },
+    "GET https://deyu-worker.dididigu.com/api/admin/classes": { body: classes },
+    "GET https://deyu-worker.dididigu.com/api/admin/rules?enabled=1": { body: rules },
+  };
+  const app = await open("./App.tsx", { network: net });
+
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("录入评分");
+  await app.press("id:grade-select");
+  await app.waitFor("一年级");
+
+  const requests = app.requests();
+  expect(
+    requests.some(
+      (r) =>
+        r.method === "POST" &&
+        r.url === "https://deyu-worker.dididigu.com/api/auth/login",
+    ),
+  ).toBe(true);
+  expect(
+    requests.some(
+      (r) =>
+        r.method === "GET" &&
+        r.url === "https://deyu-worker.dididigu.com/api/admin/grades",
+    ),
+  ).toBe(true);
+});
+
 test("未选班级不能提交", async () => {
   const app = await open("./App.tsx", { network: network() });
   await app.waitFor("id:account");

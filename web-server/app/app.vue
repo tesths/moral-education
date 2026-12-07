@@ -11,6 +11,8 @@
 </template>
 
 <script setup lang="ts">
+import { ANDROID_STUDENT_LOGIN, retiredStudentRedirect } from '~/utils/studentPortal'
+
 // 首屏的登录态跳转放在水合完成之后，避免 SSR（无 localStorage）与客户端跳转不一致触发 hydration mismatch。
 onMounted(() => {
   if (!import.meta.client) return
@@ -22,25 +24,34 @@ onMounted(() => {
     role = u ? (JSON.parse(u).role || '') : ''
   } catch { role = '' }
 
-  const isStudentArea = path === '/student' || path.startsWith('/student/')
-
-  if (isStudentArea) {
-    // 学生端首屏：登录页已登录学生 → 进首页；其它页无 token / 非学生 → 回学生登录
-    if (path === '/student/login') {
-      if (token && role === 'student') navigateTo('/student')
-    } else if (!token || role !== 'student') {
-      navigateTo('/student/login')
+  const retiredRedirect = retiredStudentRedirect(path, role)
+  if (retiredRedirect) {
+    if (role === 'student') {
+      localStorage.removeItem('deyu_token')
+      localStorage.removeItem('deyu_user')
+      localStorage.removeItem('deyu_roles')
     }
+    navigateTo(retiredRedirect)
     return
   }
 
   // 教师端首屏
   if (token && path === '/login') {
-    navigateTo(role === 'student' ? '/student' : '/')
+    if (role === 'student') {
+      localStorage.removeItem('deyu_token')
+      localStorage.removeItem('deyu_user')
+      localStorage.removeItem('deyu_roles')
+      navigateTo(ANDROID_STUDENT_LOGIN)
+      return
+    }
+    navigateTo('/')
   } else if (!token && path !== '/login') {
     navigateTo('/login')
   } else if (token && role === 'student' && path !== '/login') {
-    navigateTo('/student')
+    localStorage.removeItem('deyu_token')
+    localStorage.removeItem('deyu_user')
+    localStorage.removeItem('deyu_roles')
+    navigateTo(ANDROID_STUDENT_LOGIN)
   }
 })
 </script>

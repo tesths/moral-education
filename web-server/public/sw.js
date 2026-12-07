@@ -9,7 +9,7 @@
  * 升级：修改 CACHE_VERSION 即可让旧缓存在 activate 时被清理。
  */
 
-const CACHE_VERSION = 'deyu-pwa-v9'
+const CACHE_VERSION = 'deyu-pwa-v10'
 const PRECACHE_URLS = [
   '/offline',
   '/icons/icon-192.png',

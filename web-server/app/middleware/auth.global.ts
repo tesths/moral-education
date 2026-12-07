@@ -1,7 +1,11 @@
 import { menuFor, isMenuActive, type AuthUser } from '~/composables/useAuthUtils'
+import { ANDROID_STUDENT_LOGIN, retiredStudentRedirect } from '~/utils/studentPortal'
 
-const STUDENT_HOME = '/student'
-const STUDENT_LOGIN = '/student/login'
+function clearStudentBrowserSession() {
+  localStorage.removeItem('deyu_token')
+  localStorage.removeItem('deyu_user')
+  localStorage.removeItem('deyu_roles')
+}
 
 export default defineNuxtRouteMiddleware((to) => {
   if (import.meta.server) return
@@ -18,20 +22,10 @@ export default defineNuxtRouteMiddleware((to) => {
     user = null
   }
 
-  const isStudentArea = to.path === STUDENT_HOME || to.path.startsWith(STUDENT_HOME + '/')
-  const isStudentLogin = to.path === STUDENT_LOGIN
-
-  // ---------- 学生端区域 ----------
-  if (isStudentArea) {
-    // 学生端登录页：已登录学生直接进首页；其余放行
-    if (isStudentLogin) {
-      if (token && user?.role === 'student') return navigateTo(STUDENT_HOME)
-      return
-    }
-    // 学生端其它页：必须已登录且身份是 student
-    if (!token || !user) return navigateTo(STUDENT_LOGIN)
-    if (user.role !== 'student') return navigateTo(STUDENT_LOGIN)
-    return
+  const retiredRedirect = retiredStudentRedirect(to.path, user?.role)
+  if (retiredRedirect) {
+    if (user?.role === 'student') clearStudentBrowserSession()
+    return navigateTo(retiredRedirect)
   }
 
   // ---------- 教师端区域 ----------
@@ -39,15 +33,20 @@ export default defineNuxtRouteMiddleware((to) => {
     return navigateTo('/login')
   }
   if (token && to.path === '/login') {
-    // 学生身份误入教师端登录页：引导到学生端
-    if (user?.role === 'student') return navigateTo(STUDENT_HOME)
+    if (user?.role === 'student') {
+      clearStudentBrowserSession()
+      return navigateTo(ANDROID_STUDENT_LOGIN)
+    }
     return navigateTo('/')
   }
   if (!token || to.path === '/login') return
 
   if (!user) return navigateTo('/login')
-  // 学生身份不得进入教师端任何页面
-  if (user.role === 'student') return navigateTo(STUDENT_HOME)
+  // A student token can never grant access to teacher pages.
+  if (user.role === 'student') {
+    clearStudentBrowserSession()
+    return navigateTo(ANDROID_STUDENT_LOGIN)
+  }
 
   // 按角色的路由白名单：与顶部菜单同源，防止直接输 URL 越权
   const allowed = menuFor(user)

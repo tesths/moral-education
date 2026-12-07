@@ -297,7 +297,7 @@
             </UFormField>
             <p v-if="userImportFileName" class="text-xs text-muted">已选择：{{ userImportFileName }}</p>
             <p class="text-xs text-muted">
-              格式说明：首行为表头；账号、姓名必填，密码可省略（默认 123456）；角色可写中文或英文（如 班主任 / head_teacher），身份列支持「身份1角色/身份1年级/身份1班级」至身份3，也兼容「角色1/年级1/班级1」。
+              格式说明：首行为表头；账号、姓名必填；新账号必须填写初始密码，已存在账号可省略密码以保留原密码；角色可写中文或英文（如 班主任 / head_teacher），身份列支持「身份1角色/身份1年级/身份1班级」至身份3，也兼容「角色1/年级1/班级1」。
             </p>
             <div v-if="userImportPreview" class="border-t border-default pt-3 space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
@@ -347,7 +347,7 @@
     <UModal v-model:open="resetOpen" title="重置密码">
       <template #body>
         <div class="space-y-3">
-          <p class="text-sm text-muted">为 <b class="text-highlighted">{{ resetTarget?.name }}</b> 设置新密码（默认 123456）。</p>
+              <p class="text-sm text-muted">为 <b class="text-highlighted">{{ resetTarget?.name }}</b> 设置新密码。</p>
           <UFormField label="新密码">
             <UInput v-model="resetPassword" placeholder="请输入新密码" class="w-full" />
           </UFormField>
@@ -387,7 +387,7 @@ interface UfRole { role: string; grade_id: any; class_id: any; is_primary: boole
 function emptyRole(): UfRole { return { role: 'head_teacher', grade_id: 'none', class_id: 'none', is_primary: true } }
 
 const uf = reactive<any>({
-  account: '', name: '', role: 'head_teacher', grade_id: 'none', class_id: 'none', password: '123456',
+  account: '', name: '', role: 'head_teacher', grade_id: 'none', class_id: 'none', password: '',
   roles: [emptyRole()] as UfRole[],
 })
 const editingUserId = ref<number | null>(null)
@@ -398,7 +398,7 @@ const editingRuleId = ref<number | null>(null)
 
 const resetOpen = ref(false)
 const resetTarget = ref<any>(null)
-const resetPassword = ref('123456')
+const resetPassword = ref('')
 const resetting = ref(false)
 
 const userCols = [
@@ -486,7 +486,7 @@ async function loadAll() {
 
 function resetUserForm() {
   Object.assign(uf, {
-    account: '', name: '', role: 'head_teacher', grade_id: 'none', class_id: 'none', password: '123456',
+    account: '', name: '', role: 'head_teacher', grade_id: 'none', class_id: 'none', password: '',
     roles: [emptyRole()],
   })
   editingUserId.value = null
@@ -503,7 +503,7 @@ function editUser(u: any) {
     role: u.role,
     grade_id: u.grade_id ?? 'none',
     class_id: u.class_id ?? 'none',
-    password: '123456',
+    password: '',
     roles,
   })
 }
@@ -511,6 +511,7 @@ async function saveUser() {
   if (!uf.name) return flash('姓名必填', false)
   if (!uf.account && !editingUserId.value) return flash('账号必填', false)
   if (!uf.roles.length) return flash('至少保留一条身份', false)
+  if (!editingUserId.value && !String(uf.password || '').trim()) return flash('请设置初始密码', false)
   const primary = primaryRoleRow()!
   const body: any = {
     name: String(uf.name).trim(),
@@ -524,7 +525,7 @@ async function saveUser() {
       await api(`/api/admin/users/${editingUserId.value}`, { method: 'PUT', body })
       flash('✓ 已修改')
     } else {
-      await api('/api/admin/users', { method: 'POST', body: { ...body, account: String(uf.account).trim(), password: uf.password || '123456' } })
+      await api('/api/admin/users', { method: 'POST', body: { ...body, account: String(uf.account).trim(), password: uf.password } })
       flash('✓ 已新增')
     }
     resetUserForm()
@@ -534,11 +535,12 @@ async function saveUser() {
 async function toggleUser(u: any) { await api(`/api/admin/users/${u.id}`, { method: 'PUT', body: { active: !u.active } }); await loadAll() }
 function openResetPass(u: any) {
   resetTarget.value = u
-  resetPassword.value = '123456'
+  resetPassword.value = ''
   resetOpen.value = true
 }
 async function doResetPass() {
   if (!resetTarget.value) return
+  if (!String(resetPassword.value || '').trim()) return flash('请输入新密码', false)
   resetting.value = true
   try {
     await api(`/api/admin/users/${resetTarget.value.id}`, { method: 'PUT', body: { password: resetPassword.value } })

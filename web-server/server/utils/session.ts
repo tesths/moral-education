@@ -119,6 +119,15 @@ export async function requireUser(event: H3Event): Promise<AuthUser> {
       class_name: r.class_name ?? null,
       is_primary: Number(r.is_primary) === 1,
     }))
+  if (roles.length === 0) {
+    throw createError({ statusCode: 403, statusMessage: '账号没有启用的身份，请联系管理员' })
+  }
+  if (roles.filter((r) => r.is_primary).length !== 1) {
+    throw createError({ statusCode: 403, statusMessage: '账号身份配置异常，请联系管理员' })
+  }
+  if (payload.roleId != null && !roles.some((r) => r.id === Number(payload.roleId))) {
+    throw createError({ statusCode: 401, statusMessage: '当前身份已停用，请重新登录' })
+  }
   const current = pickCurrentRole(roles, payload.roleId, {
     role: user.role as Role,
     grade_id: user.grade_id ?? null,

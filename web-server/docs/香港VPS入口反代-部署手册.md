@@ -75,7 +75,15 @@ Workers → Domains & Routes → 移除 `deyu-stage.dididigu.com` 这个 custom 
 deyu-stage.dididigu.com {
     encode zstd gzip
 
-    # 静态资源：交给 Caddy 缓存/直接回源，并加长缓存头
+    # Nuxt 构建指针会变化，不能按一年不可变缓存。
+    @build-latest path /_nuxt/builds/latest.json
+    handle @build-latest {
+        root * /var/www/deyu-static
+        header Cache-Control "no-cache, max-age=0, must-revalidate"
+        file_server
+    }
+
+    # 哈希静态资源由 Caddy 本地磁盘直接返回，可安全长缓存
     @static path /_nuxt/* /templates/*
     handle @static {
         reverse_proxy https://deyu-worker.dididigu.com {
@@ -92,6 +100,22 @@ deyu-stage.dididigu.com {
             # 让回源知道真实访客 IP / 协议
             header_up X-Forwarded-For {remote_host}
             header_up X-Forwarded-Proto https
+
+            # 定期探测 Worker liveness；短暂连接失败时在 3 秒窗口内重试。
+            # health_uri 对应应用的无数据库探针，不会把 Neon 故障误判为 Worker 故障。
+            health_uri /api/health
+            health_interval 15s
+            health_timeout 5s
+            lb_try_duration 3s
+            lb_try_interval 250ms
+
+            # 保持到 Cloudflare 的连接复用，给拨号/响应头等待设置上限。
+            transport http {
+                keepalive 30s
+                keepalive_idle_conns_per_host 16
+                dial_timeout 10s
+                response_header_timeout 30s
+            }
         }
     }
 }
@@ -101,6 +125,7 @@ deyu-stage.dididigu.com {
 - `reverse_proxy https://deyu-worker.dididigu.com` + `header_up Host deyu-worker.dididigu.com`：回源打 Worker 的橙云子域。Caddy 会自动校验证书（LE 有效）。
 - **不要**加 `X-Forwarded-Host: deyu-stage...` 之类让 Worker 误以为自己的 hostname，避免 522/逻辑错乱。
 - `encode zstd gzip`：压缩（CF 回源已 br，这里兜底）。
+- 健康探测只验证 Worker liveness；数据库连通性仍以登录/业务 API 和 Worker 日志判断。
 
 启动：
 ```bash
@@ -259,7 +284,7 @@ curl -sI https://deyu-stage.dididigu.com/ | head -8
 3. `nuxt.config.ts`：`pg-native` 设为 rollup external（避免打包期解析 C++ 原生绑定）。
 4. 依赖新增 `pg`。部署改用 `wrangler deploy`（cf Build Output v1 不支持 hyperdrive 字段）：
    - 构建 `pnpm build:cf` 后 `scripts/patch-wrangler.mjs` 给 `.output/server/wrangler.json` 注入 hyperdrive binding + nodejs_compat + placement。
-   - 一键部署脚本：**`pnpm deploy:cf`**（build + patch + `cd .output/server && wrangler deploy`）。
+   - 一键部署脚本：**`pnpm deploy:cf`**（build + patch + 先同步 VPS 静态资源 + `cd .output/server && wrangler deploy`）。
    - 注意：`wrangler deploy` **不会上传 secrets**；secrets（DATABASE_URL / NUXT_JWT_SECRET）已存在 Worker 上，保持不变即可。
 
 ### 效果（香港 VPS 视角，/api/stats/summary 多次采样）
@@ -287,7 +312,7 @@ curl -sI https://deyu-stage.dididigu.com/ | head -8
 1. **鉴权查询合并**（`server/utils/session.ts`）：`requireUser` 原每次查 users + user_roles 两次 → 合并为一次 LEFT JOIN。**每个 API 少 1 次跨洋 DB 往返**。`/api/auth/me` p50 0.88s → **0.52s（快约 40%）**。
 2. **首页消除串行瀑布**（`app/pages/index.vue`）：原来 `await fetchMe()` 完成才拉 stats（串行）；改为用 localStorage 缓存身份立即决定分支、`fetchMe` 并行后台刷新。两个 API 并行发起（浏览器瀑布确认 start 时间几乎一致）。
 3. **VPS 本地托管静态资源**：`_nuxt/*`、`/templates/*` 全量镜像到 VPS `/var/www/deyu-static`，Caddy `file_server` 本地直出。静态 JS TTFB **136ms → 45ms**，不再每次回源跨洋。
-   - 一键同步：`pnpm sync-static`（或 `deploy:cf` 自动调用）。
+   - 一键同步：`pnpm sync-static`（或 `deploy:cf` 在发布 Worker 前自动调用）。同步采用增量更新并保留旧哈希文件；同步失败会中止 Worker 发布，避免页面引用尚未到达 VPS 的资源。
 
 ### 剩余瓶颈（代码改不动，属线路层）
 - 本机→VPS 的 connect/TLS 与 VPS→origin 回源叠加：单次 API 总耗时 **~0.4-0.6s 为常态**，但**偶发抖动到 1.5-3s**（电信→该 VPS 跨境链路偶发丢包/重传）。

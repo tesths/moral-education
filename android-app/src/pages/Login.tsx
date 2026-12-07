@@ -1,13 +1,15 @@
 import { signal, Text, View, Scroll, Image } from "nsh";
 import { Btn, Card, Field, Label } from "../ui/kit";
-import { login, DEFAULT_BASE_URL, ApiError } from "../api";
+import { login, DEFAULT_BASE_URL, getBaseUrl, ApiError } from "../api";
 import { setUser, toast } from "../store";
 import appIcon from "../assets/app-icon.png";
 
 export function Login(props: { onDone: () => void }) {
   const account = signal("");
   const password = signal("");
-  const base = signal(DEFAULT_BASE_URL);
+  // Reuse the last selected entrance (including a custom VPS URL). The API
+  // module restores it from Storage before the login screen is mounted.
+  const base = signal(getBaseUrl());
   const showAdvanced = signal(false);
   const busy = signal(false);
   const error = signal("");

@@ -1,48 +1,7 @@
 import { requireRole } from '~~/server/utils/session'
-import { getDb, type DbAdapter } from '~~/server/utils/db'
+import { getDb } from '~~/server/utils/db'
 import { hashPassword } from '~~/server/utils/password'
-import { ROLES } from '~~/server/utils/access'
-
-interface RoleInput {
-  role: string
-  grade_id: number | null
-  class_id: number | null
-  is_primary: boolean
-}
-
-function parseId(v: any, label: string): number | null {
-  if (v === undefined || v === null || v === '' || v === 'none') return null
-  const n = Number(v)
-  if (!Number.isInteger(n) || n <= 0) throw createError({ statusCode: 400, statusMessage: `${label}非法` })
-  return n
-}
-
-/** 校验前端提交的多身份数据，并确认年级/班级存在 */
-async function validateRoles(db: DbAdapter, raw: any[]): Promise<RoleInput[]> {
-  if (!Array.isArray(raw) || raw.length === 0) {
-    throw createError({ statusCode: 400, statusMessage: '至少保留一条身份' })
-  }
-  const roles = await Promise.all(raw.map(async (r) => {
-    if (!r || !ROLES.includes(r.role)) {
-      throw createError({ statusCode: 400, statusMessage: '角色非法' })
-    }
-    const grade_id = parseId(r.grade_id, '年级')
-    const class_id = parseId(r.class_id, '班级')
-    if (grade_id && !(await db.prepare('SELECT 1 FROM grades WHERE id=?').get(grade_id))) {
-      throw createError({ statusCode: 400, statusMessage: '年级不存在' })
-    }
-    if (class_id) {
-      const cls = await db.prepare('SELECT id, grade_id FROM classes WHERE id=?').get(class_id) as any
-      if (!cls) throw createError({ statusCode: 400, statusMessage: '班级不存在' })
-      if (grade_id && Number(cls.grade_id) !== grade_id) {
-        throw createError({ statusCode: 400, statusMessage: '班级与年级不匹配' })
-      }
-    }
-    return { role: r.role, grade_id, class_id, is_primary: !!r.is_primary }
-  }))
-  if (!roles.some((r) => r.is_primary)) roles[0].is_primary = true
-  return roles
-}
+import { parseRoleScopeId, validateRoleAssignments } from '~~/server/utils/roleValidation'
 
 export default defineEventHandler(async (event) => {
   await requireRole(event, 'admin')
@@ -51,27 +10,68 @@ export default defineEventHandler(async (event) => {
   const db = await getDb(event)
   const u = await db.prepare('SELECT * FROM users WHERE id=?').get(id) as any
   if (!u) throw createError({ statusCode: 404, statusMessage: '用户不存在' })
-  if (b.role !== undefined && !ROLES.includes(b.role)) {
-    throw createError({ statusCode: 400, statusMessage: '角色非法' })
+
+  let roles = b.roles !== undefined ? await validateRoleAssignments(db, b.roles) : null
+  const roleFieldsChanged = b.role !== undefined || b.grade_id !== undefined || b.class_id !== undefined
+  if (roles && b.role !== undefined && b.role !== roles.find((r) => r.is_primary)?.role) {
+    throw createError({ statusCode: 400, statusMessage: '用户角色必须与主身份一致' })
+  }
+  if (roles) {
+    const primary = roles.find((r) => r.is_primary)!
+    if (b.grade_id !== undefined && parseRoleScopeId(b.grade_id, '年级') !== primary.grade_id) {
+      throw createError({ statusCode: 400, statusMessage: '年级必须与主身份一致' })
+    }
+    if (b.class_id !== undefined && parseRoleScopeId(b.class_id, '班级') !== primary.class_id) {
+      throw createError({ statusCode: 400, statusMessage: '班级必须与主身份一致' })
+    }
+  }
+  if (!roles && roleFieldsChanged) {
+    const existingRoles = await db.prepare(`
+      SELECT role, grade_id, class_id, is_primary
+      FROM user_roles
+      WHERE user_id=? AND enabled=1
+      ORDER BY is_primary DESC, id ASC`).all(id) as any[]
+    const primaryIndex = existingRoles.findIndex((r) => Number(r.is_primary) === 1)
+    if (primaryIndex < 0) {
+      throw createError({ statusCode: 400, statusMessage: '请先为该账号配置有效主身份' })
+    }
+    const edited = existingRoles.map((r, index) => ({
+      role: index === primaryIndex && b.role !== undefined ? b.role : r.role,
+      grade_id: index === primaryIndex && b.grade_id !== undefined ? parseRoleScopeId(b.grade_id, '年级') : r.grade_id,
+      class_id: index === primaryIndex && b.class_id !== undefined ? parseRoleScopeId(b.class_id, '班级') : r.class_id,
+      is_primary: index === primaryIndex,
+    }))
+    roles = await validateRoleAssignments(db, edited)
   }
 
-  // roles 存在时先做整体校验，保证「至少一条身份」且写入失败时整批回滚
-  const roles = b.roles !== undefined ? await validateRoles(db, b.roles) : null
-  const primary = roles ? (roles.find((r) => r.is_primary) || roles[0]) : null
-  const grade_id = b.grade_id !== undefined
-    ? (b.grade_id ? Number(b.grade_id) : null)
-    : (primary ? primary.grade_id : u.grade_id)
-  const class_id = b.class_id !== undefined
-    ? (b.class_id ? Number(b.class_id) : null)
-    : (primary ? primary.class_id : u.class_id)
+  const primary = roles?.find((r) => r.is_primary) ?? null
+  const grade_id = primary ? primary.grade_id : u.grade_id
+  const class_id = primary ? primary.class_id : u.class_id
+  const nextRole = primary ? primary.role : u.role
+  const nextActive = b.active === undefined ? Number(u.active) === 1 : !!b.active
+  const currentRoles = await db.prepare(`
+    SELECT role FROM user_roles WHERE user_id=? AND enabled=1`).all(id) as any[]
+  const wasAdmin = Number(u.active) === 1 && currentRoles.some((r: any) => r.role === 'admin')
+  const remainsAdmin = nextActive && (roles ? roles.some((r) => r.role === 'admin') : wasAdmin)
+  if (wasAdmin && !remainsAdmin) {
+    const activeAdminCount = Number((await db.prepare(`
+      SELECT COUNT(DISTINCT u.id) AS count
+      FROM users u
+      JOIN user_roles ur ON ur.user_id=u.id
+      WHERE u.active=1 AND ur.enabled=1 AND ur.role='admin'`).get() as any)?.count ?? 0)
+    if (activeAdminCount <= 1) {
+      throw createError({ statusCode: 400, statusMessage: '不能停用或移除最后一个启用的管理员' })
+    }
+  }
+
   const queries: Array<{ text: string; params: any[] }> = [{
     text: 'UPDATE users SET name=?, role=?, grade_id=?, class_id=?, active=? WHERE id=?',
     params: [
       b.name ?? u.name,
-      b.role ?? (primary ? primary.role : u.role),
+      nextRole,
       grade_id,
       class_id,
-      b.active === undefined ? u.active : (b.active ? 1 : 0),
+      nextActive ? 1 : 0,
       id,
     ],
   }]

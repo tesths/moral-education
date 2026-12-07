@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS classes (
   id BIGSERIAL PRIMARY KEY,
   name TEXT NOT NULL,
   grade_id INTEGER NOT NULL REFERENCES grades(id),
-  head_teacher_user_id INTEGER
+  head_teacher_user_id INTEGER,
+  deputy_head_teacher_user_id INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS students (
@@ -25,12 +26,30 @@ CREATE TABLE IF NOT EXISTS users (
   account TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   name TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('admin','principal','moral_director','grade_director','head_teacher','student')),
+  role TEXT NOT NULL CHECK (role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student')),
   grade_id INTEGER REFERENCES grades(id),
   class_id INTEGER REFERENCES classes(id),
   active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')
 );
+
+CREATE TABLE IF NOT EXISTS user_roles (
+  id BIGSERIAL PRIMARY KEY,
+  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student')),
+  grade_id INTEGER REFERENCES grades(id),
+  class_id INTEGER REFERENCES classes(id),
+  enabled INTEGER NOT NULL DEFAULT 1,
+  is_primary INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS')
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_roles_user ON user_roles(user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_user_roles_enabled_primary
+  ON user_roles(user_id) WHERE enabled=1 AND is_primary=1;
+CREATE UNIQUE INDEX IF NOT EXISTS ux_user_roles_enabled_identity
+  ON user_roles(user_id, role, COALESCE(grade_id, 0), COALESCE(class_id, 0))
+  WHERE enabled=1;
 
 CREATE TABLE IF NOT EXISTS rule_items (
   id BIGSERIAL PRIMARY KEY,

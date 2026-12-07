@@ -2,12 +2,11 @@
 
 以「学校管理班级」为核心的德育（纪律 / 卫生 / 行为规范）评分管理系统。学生日常检查录入扣分 / 加分，班主任查看本班、年级主任统筹加减分，系统按周 / 月汇总排名。
 
-本仓库包含**三端**：
+本仓库包含 Web 教师端和 Android 学生客户端；学生端使用的认证与评分 API 由 Web 后端提供：
 
 | 端 | 目录 | 技术栈 | 入口 |
 |---|---|---|---|
 | 网页端 · 教师端 | [`web-server/`](web-server/README.md) | Nuxt 4 + Nuxt UI v4 + Nitro（全栈） + SQLite / Neon | `/login`（含 PWA，可添加到主屏） |
-| 学生端 · Web | [`web-server/`](web-server/README.md)（同上，独立入口） | 同上 | `/student`（仅 student 角色） |
 | 学生端 · 安卓 | [`android-app/`](android-app/README.md) | NSH（Native Shell）+ TSX | Android APK |
 
 ---
@@ -16,7 +15,7 @@
 
 > 🚚 **换电脑 / 新同事接手？先看 [`docs/换机迁移与交接指南.md`](docs/换机迁移与交接指南.md)**（从零安装、验证清单、常见问题一应俱全）。
 
-### Web（网页端 + 学生端 Web）
+### Web（教师端与共享 API）
 ```bash
 cd web-server
 pnpm install
@@ -24,7 +23,7 @@ pnpm dev                       # 开发：http://localhost:3000
 # 生产构建（Node 版）
 pnpm build && node .output/server/index.mjs   # 默认 3000，可 PORT=3100 node ...
 ```
-首次启动自动建表并写入演示数据。教师端 `/login`，学生端 `/student`。
+首次启动自动建表并写入本地演示数据。教师端 `/login`；监督员使用 Android 客户端。
 
 ### Android（学生端 · 安卓）
 ```bash
@@ -40,10 +39,10 @@ nsh package App.tsx --target android     # 打 APK → .nsh/out/德育监督.apk
 
 | 范围 | 命令 | 最近结果 |
 |---|---|---|
-| Web 全量（unit + nuxt + e2e） | `cd web-server && pnpm test` | ✅ 144 / 144 通过 |
-| Android 无头集成 | `cd android-app && nsh test` | ✅ 14 / 14 通过 |
+| Web 全量（unit + nuxt + e2e） | `cd web-server && pnpm test` | ✅ 171 / 171 通过 |
+| Android 无头集成 | `cd android-app && nsh test` | ✅ 15 / 15 通过 |
 | 教师端真实浏览器 E2E | 见 `docs/03-测试报告/` | 见测试报告 |
-| 学生端 Web 真实浏览器 E2E | 见 `docs/03-测试报告/` | 见测试报告 |
+| 学生端旧 Web 入口退休检查 | `cd web-server && node scripts/student-verify.mjs` | 本地 Web 启动后运行 |
 | Android 构建 / APK | `nsh check && nsh build && nsh package` | 见测试报告 |
 
 ---
@@ -74,7 +73,7 @@ docs/
 德育系统/
 ├── README.md                  # 本文件：项目总入口
 ├── docs/                      # 分类文档中心（见上）
-├── web-server/                # Nuxt 全栈（教师端 + 学生端 Web）
+├── web-server/                # Nuxt 全栈（教师端 + Android 共用 API）
 ├── android-app/               # NSH/TSX 安卓学生端
 └── .agents/ .claude/          # 本地 agent 技能配置
 ```
@@ -84,4 +83,4 @@ docs/
 ## 已知问题 / 维护提醒
 
 - 部署前务必配置 `NUXT_JWT_SECRET`，勿用默认密钥（见 [`docs/02-部署与运维/JWT密钥说明.md`](docs/02-部署与运维/JWT密钥说明.md)）。
-- 《2026-12-02 Code-Review 整改报告》中列出的若干 P1（Neon 事务原子性、录入幂等、学生目录接口权限等）属于**尚未整改的遗留项**，详见 [`docs/03-测试报告/2026-12-02-Code-Review整改报告.md`](docs/03-测试报告/2026-12-02-Code-Review整改报告.md)。本轮测试聚焦「三端可用性」，未改变这些既有实现。
+- 《2026-12-02 Code-Review 整改报告》为历史记录，详见 [`docs/03-测试报告/2026-12-02-Code-Review整改报告.md`](docs/03-测试报告/2026-12-02-Code-Review整改报告.md)。

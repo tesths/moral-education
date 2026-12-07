@@ -2,7 +2,7 @@
   "id": "/",
   "name": "德育管理系统",
   "short_name": "德育管理",
-  "description": "德育评分管理：教师整年级加减分/记录/统计，文明礼仪监督员手机打分。",
+  "description": "德育评分管理：教师整年级加减分、记录查询与统计。",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "/?source=pwa",

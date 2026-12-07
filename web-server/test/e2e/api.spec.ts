@@ -32,6 +32,34 @@ await setup({
   env: { DEYU_DB: tmpDb, JWT_SECRET: 'e2e-secret' },
 })
 
+describe('E2E: Web 学生端已迁移到 Android', () => {
+  it.each(['/student', '/student/login', '/student/record', '/student/mine'])(
+    '%s 显示 Android 提示且不包含网页学生登录表单',
+    async (path) => {
+      const page = String(await $fetch(path))
+      expect(page).toContain('网页学生端已停止使用')
+      expect(page).toContain('Android 客户端')
+      expect(page).not.toContain('data-testid="login-btn"')
+      expect(page).not.toContain('class="stu-login')
+    },
+  )
+
+  it('教师登录页的 Android 提示能从旧学生入口使用 query 显示', async () => {
+    const page = String(await $fetch('/login?studentApp=android'))
+    expect(page).toContain('监督员请使用安卓客户端')
+    expect(page).toContain('data-testid="android-student-notice"')
+  })
+})
+
+describe('E2E: 服务探针', () => {
+  it('/api/health 无需数据库或登录即可返回 liveness', async () => {
+    const response = await $fetch('/api/health', { headers: { accept: 'application/json' } }) as any
+    expect(response.status).toBe('ok')
+    expect(response.service).toBe('deyu-management')
+    expect(response.timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+  })
+})
+
 describe('E2E: 认证', () => {
   it('正确账号密码登录返回 token、roles 与 currentRoleId', async () => {
     const r: any = await $fetch('/api/auth/login', { method: 'POST', body: { account: 'admin', password: 'admin123' } })
@@ -85,6 +113,19 @@ describe('E2E: 学生端入口角色白名单', () => {
       .rejects.toMatchObject({ statusCode: 403 })
     await expect($fetch('/api/auth/login', { method: 'POST', body: { account: 'admin', password: 'admin123', portal: 'student' } }))
       .rejects.toMatchObject({ statusCode: 403 })
+  })
+  it('portal=teacher 时监督员账号被拒绝', async () => {
+    let error: any
+    try {
+      await $fetch('/api/auth/login', {
+        method: 'POST',
+        body: { account: 's1001', password: '123456', portal: 'teacher' },
+      })
+    } catch (e) {
+      error = e
+    }
+    expect(error?.statusCode).toBe(403)
+    expect(error?.message).toContain('Android')
   })
   it('不传 portal 时保持向后兼容：学生账号仍可登录（旧客户端/API 直连）', async () => {
     const r: any = await $fetch('/api/auth/login', { method: 'POST', body: { account: 's1001', password: '123456' } })
@@ -149,6 +190,34 @@ describe('E2E: 多身份切换', () => {
       [400, 403],
     )
   })
+
+  it('身份被管理员移除后，旧 token 不会回退到另一个身份', async () => {
+    const adminT = await login('admin', 'admin123')
+    await $fetch('/api/admin/users', {
+      method: 'POST',
+      body: {
+        account: 'e2estalerole', name: '身份过期测试', password: 'pw123',
+        roles: [
+          { role: 'head_teacher', class_id: 1, is_primary: true },
+          { role: 'student', grade_id: 1, is_primary: false },
+        ],
+      },
+      ...auth(adminT),
+    })
+    const teacherLogin: any = await $fetch('/api/auth/login', {
+      method: 'POST', body: { account: 'e2estalerole', password: 'pw123', portal: 'teacher' },
+    })
+    const studentRole = teacherLogin.roles.find((role: any) => role.role === 'student')
+    const studentSession: any = await $fetch('/api/auth/switch-role', {
+      method: 'POST', body: { roleId: studentRole.id }, ...auth(teacherLogin.token),
+    })
+    await $fetch(`/api/admin/users/${teacherLogin.user.id}`, {
+      method: 'PUT',
+      body: { roles: [{ role: 'head_teacher', class_id: 1, is_primary: true }] },
+      ...auth(adminT),
+    })
+    await expect($fetch('/api/auth/me', auth(studentSession.token))).rejects.toMatchObject({ statusCode: 401 })
+  })
 })
 
 describe('E2E: 真实基础数据', () => {
@@ -189,6 +258,108 @@ describe('E2E: 权限隔离', () => {
   it('学生访问后台用户列表 403', async () => {
     const stuT = await login('s1001', '123456')
     await expect($fetch('/api/admin/users', auth(stuT))).rejects.toMatchObject({ statusCode: 403 })
+  })
+  it('学生名册仅管理员可读，教师目录按身份范围返回', async () => {
+    const adminT = await login('admin', 'admin123')
+    const studentT = await login('s1001', '123456')
+    const gradeT = await login('g1', '123456')
+    await expect($fetch('/api/admin/students', auth(studentT))).rejects.toMatchObject({ statusCode: 403 })
+    await expect($fetch('/api/admin/students', auth(gradeT))).rejects.toMatchObject({ statusCode: 403 })
+
+    const visibleClasses: any[] = await $fetch('/api/admin/classes', auth(gradeT))
+    const visibleGrades: any[] = await $fetch('/api/admin/grades', auth(gradeT))
+    expect(visibleClasses).toHaveLength(5)
+    expect(visibleClasses.every((cls) => cls.grade_id === 1)).toBe(true)
+    expect(visibleGrades.map((grade) => grade.id)).toEqual([1])
+
+    const adminClasses: any[] = await $fetch('/api/admin/classes', auth(adminT))
+    expect(adminClasses).toHaveLength(34)
+  })
+  it('身份必须有唯一主身份，并符合角色范围', async () => {
+    const adminT = await login('admin', 'admin123')
+    await expect($fetch('/api/admin/users', {
+      method: 'POST',
+      body: {
+        account: 'e2ebadroles', name: '角色不一致', password: 'pw123', role: 'admin',
+        roles: [{ role: 'grade_director', grade_id: 1, is_primary: true }],
+      },
+      ...auth(adminT),
+    })).rejects.toMatchObject({ statusCode: 400 })
+
+    await expect($fetch('/api/admin/users', {
+      method: 'POST',
+      body: {
+        account: 'e2emultipleprimary', name: '多个主身份', password: 'pw123',
+        roles: [
+          { role: 'grade_director', grade_id: 1, is_primary: true },
+          { role: 'head_teacher', class_id: 1, is_primary: true },
+        ],
+      },
+      ...auth(adminT),
+    })).rejects.toMatchObject({ statusCode: 400 })
+
+    await expect($fetch('/api/admin/users', {
+      method: 'POST',
+      body: {
+        account: 'e2eunscopedstudent', name: '无范围监督员', password: 'pw123',
+        roles: [{ role: 'student', is_primary: true }],
+      },
+      ...auth(adminT),
+    })).rejects.toMatchObject({ statusCode: 400 })
+
+    await expect($fetch('/api/admin/users', {
+      method: 'POST',
+      body: {
+        account: 'e2eduplicaterole', name: '重复身份', password: 'pw123',
+        roles: [
+          { role: 'grade_director', grade_id: 1, is_primary: true },
+          { role: 'grade_director', grade_id: 1, is_primary: false },
+        ],
+      },
+      ...auth(adminT),
+    })).rejects.toMatchObject({ statusCode: 400 })
+
+    const created: any = await $fetch('/api/admin/users', {
+      method: 'POST',
+      body: {
+        account: 'e2eeditrolescope', name: '身份范围一致性', password: 'pw123',
+        roles: [{ role: 'grade_director', grade_id: 1, is_primary: true }],
+      },
+      ...auth(adminT),
+    })
+    await expect($fetch(`/api/admin/users/${created.id}`, {
+      method: 'PUT',
+      body: {
+        grade_id: 2,
+        roles: [{ role: 'grade_director', grade_id: 1, is_primary: true }],
+      },
+      ...auth(adminT),
+    })).rejects.toMatchObject({ statusCode: 400 })
+  })
+  it('不能停用最后一个启用管理员', async () => {
+    const adminT = await login('admin', 'admin123')
+    const users: any[] = await $fetch('/api/admin/users', auth(adminT))
+    const admin = users.find((user) => user.account === 'admin')
+    await expect($fetch(`/api/admin/users/${admin.id}`, {
+      method: 'PUT', body: { active: false }, ...auth(adminT),
+    })).rejects.toMatchObject({ statusCode: 400 })
+  })
+  it('监督员读取不到停用的评分项目', async () => {
+    const adminT = await login('admin', 'admin123')
+    const studentT = await login('s1001', '123456')
+    const disabled: any = await $fetch('/api/admin/rules', {
+      method: 'POST',
+      body: { name: '仅管理端项目', type: 'subtract', default_score: 1 },
+      ...auth(adminT),
+    })
+    const createdRule = (await $fetch('/api/admin/rules', auth(adminT)) as any[])
+      .find((rule) => rule.id === disabled.id)
+    await $fetch(`/api/admin/rules/${disabled.id}`, {
+      method: 'PUT', body: { ...createdRule, enabled: false }, ...auth(adminT),
+    })
+    const visible: any[] = await $fetch('/api/admin/rules', auth(studentT))
+    expect(visible.some((rule) => rule.id === disabled.id)).toBe(false)
+    await $fetch(`/api/admin/rules/${disabled.id}`, { method: 'DELETE', ...auth(adminT) })
   })
   it('学生访问全校统计 403（H1：student 不得读统计）', async () => {
     const stuT = await login('s1001', '123456')
@@ -441,7 +612,7 @@ describe('E2E: 批量导入', () => {
     // 建一个可被引用的班主任账号（班级导入只校验账号存在，不创建用户）
     await $fetch('/api/admin/users', {
       method: 'POST',
-      body: { account: 'e2eimpht', name: 'E2E导入班主任', password: '123456', role: 'head_teacher' },
+      body: { account: 'e2eimpht', name: 'E2E导入班主任', password: '123456', role: 'head_teacher', class_id: 1 },
       ...auth(adminT),
     })
 
@@ -501,10 +672,12 @@ describe('E2E: 批量导入', () => {
         rows: [
           {
             account: 'e2eimpteacher1', name: 'E2E导入老师甲',
+            password: '123456',
             roles: [{ role: '班主任', grade: GRADE_A, className: CLASS_A }],
           },
           {
             account: 'e2eimpteacher2', name: 'E2E导入老师乙',
+            password: '123456',
             roles: [
               { role: 'head_teacher', grade: GRADE_B, className: CLASS_B },
               { role: 'grade_director', grade: GRADE_B },
@@ -518,7 +691,7 @@ describe('E2E: 批量导入', () => {
     expect(r.updated).toBe(0)
     expect(r.errors).toEqual([])
 
-    // 省略密码时使用默认密码；中文角色标签与英文 key 均被识别
+    // 显式设置初始密码；中文角色标签与英文 key 均被识别
     const l1: any = await $fetch('/api/auth/login', {
       method: 'POST', body: { account: 'e2eimpteacher1', password: '123456' },
     })
@@ -544,16 +717,18 @@ describe('E2E: 批量导入', () => {
         rows: [
           { account: 'e2eimpbadrole', name: '非法角色', roles: [{ role: 'superuser' }] },
           { account: 'e2eimpbadclass', name: '班级不属于年级', roles: [{ role: '班主任', grade: GRADE_A, className: CLASS_B }] },
-          { account: 'e2eimpok', name: '合法老师', roles: [{ role: '年级主任', grade: GRADE_A }] },
+          { account: 'e2eimpok', name: '合法老师', password: '123456', roles: [{ role: '年级主任', grade: GRADE_A }] },
+          { account: 'e2eimpnopass', name: '缺少初始密码', roles: [{ role: '年级主任', grade: GRADE_A }] },
         ],
       },
       ...auth(adminT),
     })
     expect(r.created).toBe(1)
     expect(r.updated).toBe(0)
-    expect(r.errors.map((e: any) => e.row)).toEqual([1, 2])
+    expect(r.errors.map((e: any) => e.row)).toEqual([1, 2, 4])
     expect(r.errors[0].message).toContain('角色非法')
     expect(r.errors[1].message).toContain('班级不属于年级')
+    expect(r.errors[2].message).toContain('新账号必须填写初始密码')
 
     const ok: any = await $fetch('/api/auth/login', {
       method: 'POST', body: { account: 'e2eimpok', password: '123456' },
@@ -593,7 +768,7 @@ describe('E2E: 批量导入', () => {
       body: {
         rows: [{
           account: 'e2eimpteacher2', name: 'E2E导入老师乙', password: 'pw-new',
-          roles: [{ role: '文明礼仪监督员' }],
+          roles: [{ role: '文明礼仪监督员', grade: GRADE_A }],
         }],
       },
       ...auth(adminT),

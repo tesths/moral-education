@@ -1,7 +1,7 @@
-# Web 端（教师端 + 学生端 Web）CI —— 类型/测试/构建门禁
+# Web 端（教师端 + Android 共用 API）CI —— 测试/构建门禁
 #
 # 触发：PR 与 push 到 main（改动 web-server/ 时）
-# 说明：Web 用 Nuxt + SQLite（本地开发模式），无需外部数据库即可跑全部 144 个测试。
+# 说明：Web 用 Nuxt + SQLite（本地开发模式），无需外部数据库即可跑完整测试套件。
 name: Web CI
 
 on:
@@ -38,7 +38,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Run tests (unit + nuxt + e2e, 144)
+      - name: Run tests (unit + nuxt + e2e)
         run: pnpm test
 
       - name: Build (Node target)

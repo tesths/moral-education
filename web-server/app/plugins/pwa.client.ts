@@ -1,13 +1,12 @@
 // PWA Service Worker 注册 + 旧缓存自愈（仅客户端）。
 // 生产构建下 /sw.js 由 public/ 提供。
 //
-// 自愈目的：老师设备上若残留旧的 Service Worker / 缓存，会继续跑旧页面
-// （例如访问 /student/login 却看到旧页面/报错并跳教师登录）。
+// 自愈目的：用户设备上若残留旧的 Service Worker / 缓存，会继续跑旧页面。
 // 这里用「构建版本号」比对：新版 JS 运行时的 APP_BUILD 与本地记录不一致时，
 // 自动注销所有旧 SW、清空所有 cache，并整页刷新一次，让新版彻底接管。
 // APP_BUILD 与 public/sw.js 的 CACHE_VERSION 同步递增。
 
-const APP_BUILD = 'deyu-build-2026-12-03-9'
+const APP_BUILD = 'deyu-build-2026-12-07-10'
 const BUILD_KEY = 'deyu_app_build'
 const RELOAD_KEY = 'deyu_sw_heal_reloaded'
 

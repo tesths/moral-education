@@ -12,7 +12,7 @@
   - 德育主任（moral_director）：查看记录与年级组统计，可给**任意年级/班级**录入加减分
   - 年级主任（grade_director）：只关注本年级，**逐班独立**加/扣分，查看本年级数据与统计
   - 班主任（head_teacher）：只读查看本班记录与统计，查询默认「本周」
-  - 文明礼仪监督员（student）：可检查**任意年级/班级**，录入加减分并撤销自己的记录；不做统计
+  - 文明礼仪监督员（student）：由 Android 客户端使用；仅能检查管理员授权年级，录入加减分并撤销本人记录；不做统计
 - **多身份（一人多角色）**：一个老师可同时拥有多个身份（如班主任 + 德育主任 + 年级主任），每个身份单独绑定年级/班级，顶部可随时切换；菜单、工作台、权限与录入范围按当前身份生效。详见 `docs/多身份设计.md`
 - **可配置扣分项模板**：名称、类型（加分/扣分）、默认分值、分类，可停用；没有合适项时可**自定义项目名**
 - **扣分/加分日期**：所有录入均带日期，默认当天，可补录历史日期（不允许未来）
@@ -72,21 +72,23 @@ env -u DATABASE_URL node .output/server/index.mjs   # 默认 3000，可 PORT=310
 
 ## 🧑‍🎓 学生端（文明礼仪监督员）
 
-同一网站下的独立入口 `/student`，**仅限 student 角色登录**（老师账号进不来，反之学生也进不了教师端），登录后**空闲 20 分钟自动退出**。页面与交互对照安卓学生端（`android-app`）复刻：底部「录入 / 我的」两个 Tab，手机优先布局，也可「添加到主屏幕」。
+学生通过 **Android「德育监督」客户端**登录和录入评分。Web 后端保留 Android 使用的认证与业务 API，不提供浏览器学生登录或评分页面。访问旧 `/student/*` 地址会引导到 Android 客户端说明。
 
-- **使用与安装说明**：[`docs/学生端使用与安装说明.md`](docs/学生端使用与安装说明.md)
-- **实现**：`app/pages/student/*`（login/record/mine）、`app/layouts/student.vue`、`app/composables/useIdleLogout.ts`（20 分钟空闲退出）、`server/api/auth/login.post.ts`（`portal=student` 角色白名单）
-- **自动化验证**：`node scripts/student-verify.mjs`
-- 学生端网址：`https://你的域名/student`
+- **安装与使用**：[`docs/学生端使用与安装说明.md`](docs/学生端使用与安装说明.md) 和 [`../android-app/README.md`](../android-app/README.md)
+- **旧入口检查**：启动本地 Web 后运行 `node scripts/student-verify.mjs`
 
 ## 线上部署（Cloudflare Workers + Neon）
 ```bash
-pnpm deploy          # = pnpm build:cf && wrangler deploy
+pnpm deploy          # = pnpm deploy:cf（构建、先同步 VPS 静态资源、再发布 Worker）
 ```
 - 线上地址：https://deyu-stage.dididigu.com （Worker: deyu-management）
 - Secrets：`DATABASE_URL`、`NUXT_JWT_SECRET` 在 Cloudflare Worker 中配置，不在仓库里
-- 数据库迁移由服务启动时自动执行（含 `user_roles` 多身份表），无需手工改库
+- 已初始化数据库的兼容迁移与身份唯一索引由服务自动维护；空生产 PostgreSQL 会返回 503，必须先经受控流程初始化，不会写入演示数据或默认账号
 - 注意：不要用旧版 `cf deploy`（会复用缓存的旧 bundle 导致线上不更新）
+- 连通性探针：`GET /api/health` 不访问数据库、不需要登录，返回 `{"status":"ok"}`。它用于区分
+  Worker/VPS 入口故障和数据库故障；监控或 Caddy 健康检查应使用这个地址。
+- 静态资源会在 Worker 切换前先同步到香港 VPS；同步失败会中止发布。旧哈希资源会保留，
+  避免仍打开的页面在更新后请求旧 JS 分块时拿到 404。
 
 ## 测试与覆盖率
 ```bash
@@ -96,19 +98,12 @@ pnpm test:nuxt         # 仅组件/composable
 pnpm test:e2e          # 仅 E2E（会构建应用，较慢）
 pnpm test:coverage     # 覆盖率报告（阈值：行/函数/语句/分支均 ≥ 90%）
 ```
-当前：**144 个测试全部通过**（单元 / 组件 / E2E 三层）；覆盖率：语句 99%+ / 分支 96%+ / 函数 100% / 行 100%。
+当前测试数量以 `pnpm test` 输出为准；覆盖率：语句 99%+ / 分支 96%+ / 函数 100% / 行 100%。
 API 端点由 E2E 做功能验证（独立构建进程，v8 不跨进程收集，故不计入行覆盖率）。
 
-## 演示账号
-| 角色 | 账号 | 密码 |
-|------|------|------|
-| 超级管理员 | admin | admin123 |
-| 校长 | principal | 123456 |
-| 德育主任 | moral | 123456 |
-| 年级主任（一年级） | g1 | 123456 |
-| 文明礼仪监督员（一年级1班） | s1001 | 123456 |
+## 本地演示数据
 
-> 年级主任 g1~g6 依次对应 一年级~六年级。
+空的本地 SQLite 数据库会生成测试账号和演示数据，仅供本地开发。生产 PostgreSQL 数据库不会自动生成任何演示账号或业务数据；首次初始化应通过受控迁移和管理员账号配置完成。
 
 ## 数据备份
 复制 `data/deyu.db`（及相关 `-wal/-shm`）即可；恢复时覆盖并重启。

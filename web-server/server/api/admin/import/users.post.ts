@@ -2,6 +2,7 @@ import { requireRole } from '~~/server/utils/session'
 import { getDb, type DbAdapter } from '~~/server/utils/db'
 import { hashPassword } from '~~/server/utils/password'
 import { ROLES, type Role } from '~~/server/utils/access'
+import { validateRoleAssignments } from '~~/server/utils/roleValidation'
 
 /** 中文角色标签 → 英文 key，英文 key 原样接受 */
 const ROLE_ALIASES: Record<string, Role> = {
@@ -28,6 +29,7 @@ interface Identity {
   role: Role
   grade_id: number | null
   class_id: number | null
+  is_primary: boolean
 }
 
 interface ImportError {
@@ -75,7 +77,7 @@ export default defineEventHandler(async (event) => {
     }
 
     try {
-      const identities: Identity[] = []
+      const rawIdentities: Identity[] = []
       for (const item of raw.roles) {
         const role = normalizeRole(item?.role)
         if (!role) throw new Error(`角色非法：${text(item?.role)}`)
@@ -101,13 +103,20 @@ export default defineEventHandler(async (event) => {
           if (grade_id == null) grade_id = Number(cls.grade_id)
         }
 
-        identities.push({ role, grade_id, class_id })
+        rawIdentities.push({ role, grade_id, class_id, is_primary: rawIdentities.length === 0 })
       }
 
-      const primary = identities[0]
       const existing = await db.prepare('SELECT id FROM users WHERE account=?').get(account) as any
       const rowPassword = raw.password == null ? '' : text(raw.password)
-      const password = rowPassword || '123456'
+      const identities = await validateRoleAssignments(db, rawIdentities)
+      const primary = identities.find((identity) => identity.is_primary)!
+      if (!existing && !rowPassword) throw new Error('新账号必须填写初始密码')
+      if (existing) {
+        const adminIdentity = await db.prepare(`
+          SELECT 1 FROM user_roles WHERE user_id=? AND role='admin' AND enabled=1 LIMIT 1
+        `).get(existing.id)
+        if (adminIdentity) throw new Error('管理员账号不能通过批量导入修改身份')
+      }
 
       const queries: Array<{ text: string; params: any[] }> = []
       if (existing) {
@@ -127,7 +136,7 @@ export default defineEventHandler(async (event) => {
       } else {
         queries.push({
           text: 'INSERT INTO users(account,password_hash,name,role,grade_id,class_id) VALUES(?,?,?,?,?,?)',
-          params: [account, await hashPassword(password), name, primary.role, primary.grade_id, primary.class_id],
+          params: [account, await hashPassword(rowPassword), name, primary.role, primary.grade_id, primary.class_id],
         })
       }
 

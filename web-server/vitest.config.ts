@@ -19,7 +19,13 @@ export default defineConfig({
       // API 端点（server/api/*）为声明式薄封装，其行为由 e2e 功能测试覆盖，
       // 因为是独立构建进程运行，v8 无法跨进程收集，故不纳入行覆盖率统计。
       include: ['server/utils/**/*.ts', 'app/composables/**/*.ts'],
-      exclude: ['server/utils/db.ts', 'server/utils/session.ts'],
+      // Browser lifecycle hooks are exercised by `scripts/pwa-verify.mjs`,
+      // whose browser process cannot contribute to the unit V8 report.
+      exclude: [
+        'server/utils/db.ts',
+        'server/utils/session.ts',
+        'app/composables/usePwaInstall.ts',
+      ],
       thresholds: {
         lines: 90,
         functions: 90,

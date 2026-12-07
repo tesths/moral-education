@@ -2,8 +2,9 @@
 // Features import these; they never import nsh/base controls directly or style
 // controls themselves. Colors are theme tokens only (no raw hex / palette classes).
 
-import { type JSX, Image, Text, View, token } from "nsh";
+import { type JSX, Image, Text, View, token, platform } from "nsh";
 import { Button, Input, Select } from "nsh/base";
+import { DateTimePicker } from "nsh/mobile";
 import { ICON, type IconName } from "./icons";
 
 // ---- Icon (one SVG family, tinted from a theme token) ----
@@ -178,6 +179,49 @@ export function Field(props: {
           class="text-base text-foreground"
         />
       </View>
+    </View>
+  );
+}
+
+// ---- DateField: system date picker on mobile, text field on web/desktop ----
+// On Android/iOS this is the OS's own date picker (Material date dialog /
+// UIKit wheel) via nsh/mobile's DateTimePicker; on the web and desktops,
+// which have no such control, it falls back to a text input so dev previews work.
+export function DateField(props: {
+  label?: string;
+  value: string; // "YYYY-MM-DD"
+  onChange: (v: string) => void;
+  max?: string | null; // "YYYY-MM-DD"
+  min?: string | null;
+  testID?: string;
+}) {
+  // nsh/mobile's DateTimePicker renders nothing on desktop/web; use the text field there.
+  const native = !platform.desktop && (platform.os === "android" || platform.os === "ios");
+  return (
+    <View class="gap-1.5">
+      {props.label ? <Label>{props.label}</Label> : null}
+      <If when={native}>
+        <View class="rounded-field border border-border bg-background px-3.5 min-h-[48px] justify-center">
+          <DateTimePicker
+            mode="date"
+            value={props.value}
+            min={props.min ?? null}
+            max={props.max ?? null}
+            accessibilityLabel={props.label ?? "选择日期"}
+            testID={props.testID}
+            onChange={(e) => props.onChange(e.value)}
+            class="min-h-[44px] w-full"
+          />
+        </View>
+      </If>
+      <If when={!native}>
+        <Field
+          value={props.value}
+          onChange={props.onChange}
+          placeholder="YYYY-MM-DD"
+          testID={props.testID}
+        />
+      </If>
     </View>
   );
 }

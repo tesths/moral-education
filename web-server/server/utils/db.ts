@@ -183,7 +183,13 @@ function makePgAdapter(event?: H3Event): DbAdapter {
       return (sql.query ? sql.query(pgText, params) : sql(pgText, params)) as any
     }
     runTx = async (queries) => {
-      const prepared = queries.map((q) => runQuery(withReturning(q.text), q.params))
+      // Keep NeonQueryPromise objects intact. Wrapping sql.query() in the async
+      // runQuery helper turns them into native Promises, which transaction()
+      // rejects before sending any SQL.
+      const prepared = queries.map((q) => sql.query(
+        toPg(withReturning(q.text), q.params),
+        q.params,
+      ))
       return (await sql.transaction(prepared as any)) as any[]
     }
   }
@@ -380,6 +386,11 @@ function initSqliteSchema(db: any) {
     created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
   );
   CREATE INDEX IF NOT EXISTS idx_user_roles_user ON user_roles(user_id);
+  CREATE UNIQUE INDEX IF NOT EXISTS ux_user_roles_enabled_primary
+    ON user_roles(user_id) WHERE enabled=1 AND is_primary=1;
+  CREATE UNIQUE INDEX IF NOT EXISTS ux_user_roles_enabled_identity
+    ON user_roles(user_id, role, COALESCE(grade_id, 0), COALESCE(class_id, 0))
+    WHERE enabled=1;
   CREATE TABLE IF NOT EXISTS rule_items (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -492,6 +503,22 @@ async function setSetting(db: DbAdapter, key: string, value: string): Promise<vo
 const MIGRATION_DEPUTY_KEY = 'mig_deputy_support_v1'
 /** 数据库已完成初始化/迁移的全局标记（settings 键）。存在即跳过 ensureSeed 全部开销。 */
 const SEEDED_KEY = 'db_seeded_v1'
+/** 角色身份唯一索引迁移标记。 */
+const ROLE_INDEX_KEY = 'role_assignment_indexes_v1'
+
+async function ensureRoleAssignmentIndexes(db: DbAdapter) {
+  if (await getSetting(db, ROLE_INDEX_KEY) === '1') return
+  await db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_user_roles_enabled_primary
+      ON user_roles(user_id) WHERE enabled=1 AND is_primary=1
+  `)
+  await db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_user_roles_enabled_identity
+      ON user_roles(user_id, role, COALESCE(grade_id, 0), COALESCE(class_id, 0))
+      WHERE enabled=1
+  `)
+  await setSetting(db, ROLE_INDEX_KEY, '1')
+}
 
 async function ensureSeed(db: DbAdapter) {
   _seeding = true
@@ -500,7 +527,10 @@ async function ensureSeed(db: DbAdapter) {
   // 不再执行任何 DDL 或初始化查询。这使每次冷启动的开销降到「一次 settings 查询」以内，
   // 避免并发冷启动时重复 DDL 持锁 / 大量初始查询导致的 500/503（Worker CPU 超限、行锁竞争）。
   const seeded = await getSetting(db, SEEDED_KEY)
-  if (seeded === '1') return
+  if (seeded === '1') {
+    await ensureRoleAssignmentIndexes(db)
+    return
+  }
 
   // 兼容性迁移：副班主任岗位（新增 classes.deputy_head_teacher_user_id 与角色枚举），幂等
   const deputyDone = await getSetting(db, MIGRATION_DEPUTY_KEY)
@@ -512,8 +542,15 @@ async function ensureSeed(db: DbAdapter) {
   if (Number(c) > 0) {
     await ensureDemoStaff(db)
     await ensureUserRoles(db)
+    await ensureRoleAssignmentIndexes(db)
     await setSetting(db, SEEDED_KEY, '1')
     return
+  }
+  if (db.mode === 'postgres') {
+    throw createError({
+      statusCode: 503,
+      statusMessage: '生产数据库尚未初始化，请先执行受控数据迁移',
+    })
   }
 
   const gradeIdMap: Record<string, number> = {}

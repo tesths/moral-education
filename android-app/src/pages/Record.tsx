@@ -1,5 +1,5 @@
 import { signal, Text, View, Scroll, token, windowSize } from "nsh";
-import { Btn, Card, Field, Label, Picker, Icon, IconButton, Segmented, TopBar, ScorePicker, SCORE_LEVELS } from "../ui/kit";
+import { Btn, Card, Field, DateField, Label, Picker, Icon, IconButton, Segmented, TopBar, ScorePicker, SCORE_LEVELS } from "../ui/kit";
 import {
   getGrades,
   getClasses,
@@ -222,11 +222,11 @@ export function RecordPage() {
                 />
               </View>
             </View>
-            <Field
+            <DateField
               label="日期"
               value={date()}
+              max={todayStr()}
               onChange={(v) => { date.set(v > todayStr() ? todayStr() : v); }}
-              placeholder="YYYY-MM-DD"
               testID="date-input"
             />
           </Card>

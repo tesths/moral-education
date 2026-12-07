@@ -29,6 +29,12 @@ export default defineEventHandler(async (event) => {
   }
 
   const roles = await loadUserRoles(db, Number(user.id))
+  if (roles.length === 0) {
+    throw createError({ statusCode: 403, statusMessage: '账号没有启用的身份，请联系管理员' })
+  }
+  if (roles.filter((r) => r.is_primary).length !== 1) {
+    throw createError({ statusCode: 403, statusMessage: '账号身份配置异常，请联系管理员' })
+  }
   const current = pickCurrentRole(roles, null, {
     role: user.role as Role,
     grade_id: user.grade_id ?? null,
@@ -40,6 +46,9 @@ export default defineEventHandler(async (event) => {
   // 不传 portal（教师端 / 旧客户端 / API 直连）时保持原有行为（允许任意角色），保证向后兼容。
   if (portal === 'student' && current.role !== 'student') {
     throw createError({ statusCode: 403, statusMessage: '本入口仅限文明礼仪监督员账号登录' })
+  }
+  if (portal === 'teacher' && current.role === 'student') {
+    throw createError({ statusCode: 403, statusMessage: '监督员请使用「德育监督」Android 客户端登录' })
   }
 
   const cfg = useRuntimeConfig(event)

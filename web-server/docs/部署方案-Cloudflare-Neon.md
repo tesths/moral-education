@@ -306,7 +306,7 @@ CREATE INDEX IF NOT EXISTS idx_records_created ON records(created_at);
 - **推荐**：写一个一次性 Node 脚本（复用 `bcryptjs` 生成密码哈希），用直连串把 seed 数据写入 Neon；
 - 或把 `seed()` 改造成 `ensureSeed(sql)`，首次启动时执行（注意并发启动的幂等性，用 `INSERT ... ON CONFLICT DO NOTHING`）。
 
-**上线前务必修改演示账号密码**（README 中 `123456` 等），否则公开可登录。
+生产 PostgreSQL 不得使用公开的演示账号或默认密码；服务端空库会拒绝启动业务 API，必须先通过受控迁移初始化数据。演示账号只允许存在于本地 SQLite 开发库。
 
 ### 7.3 历史数据（可选）
 
@@ -372,7 +372,7 @@ pnpm deploy     # = pnpm build && wrangler deploy
 - [ ] 确认 Cloudflare 账号已登录（`wrangler whoami`）
 - [ ] 设置 `DATABASE_URL`、`NUXT_JWT_SECRET` 两个 Secret
 - [ ] 确认采用本地开发策略 A（双模式）还是 B（全量 Neon）
-- [ ] 修改演示账号密码
+- [ ] 确认生产 PostgreSQL 未创建本地演示账号
 - [ ] 确认后再执行 `pnpm deploy`
 
 ---
