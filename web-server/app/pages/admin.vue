@@ -12,41 +12,94 @@
 
       <UAlert v-if="msg" :color="msgOk ? 'success' : 'error'" variant="soft" :title="msg" class="mt-4" />
 
-      <!-- 用户账号 -->
-      <div v-if="tab === 'users'" class="mt-4 space-y-4">
-        <UCard variant="soft">
-          <div class="space-y-3">
-            <div class="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
-              <UFormField label="账号">
-                <UInput v-model="uf.account" :disabled="!!editingUserId" />
+      <!-- 教师账号 / 学生账号 -->
+      <div v-if="tab === 'teachers' || tab === 'students'" class="mt-4 space-y-4">
+        <UCard variant="soft" data-testid="user-form-card">
+          <div class="space-y-4">
+            <div class="flex items-center gap-2">
+              <UIcon :name="editingUserId ? 'i-lucide-user-cog' : (isStudentTab ? 'i-lucide-graduation-cap' : 'i-lucide-user-plus')" class="size-5 text-primary" />
+              <h4 class="font-semibold text-highlighted">
+                {{ editingUserId ? (isStudentTab ? '编辑学生账号' : '编辑教师账号') : (isStudentTab ? '新增学生账号' : '新增教师账号') }}
+              </h4>
+              <UBadge v-if="editingUserId" color="primary" variant="subtle" size="sm">{{ uf.name || uf.account }}</UBadge>
+            </div>
+
+            <!-- 基本信息 -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+              <UFormField :label="isStudentTab ? '学号' : '工号'">
+                <UInput v-model="uf.account" :disabled="!!editingUserId" :placeholder="isStudentTab ? '学号' : '工号'" />
               </UFormField>
-              <UFormField label="姓名"><UInput v-model="uf.name" /></UFormField>
-              <UFormField label="角色">
-                <USelect v-model="ufRole" :items="roleOptions" value-key="value" />
-              </UFormField>
-              <UFormField label="年级">
-                <USelect v-model="ufGrade" :items="gradeOpts" value-key="value" />
-              </UFormField>
+              <UFormField label="姓名"><UInput v-model="uf.name" placeholder="真实姓名" /></UFormField>
               <UFormField v-if="!editingUserId" label="初始密码">
-                <UInput v-model="uf.password" />
+                <UInput v-model="uf.password" placeholder="至少 6 位" />
               </UFormField>
-              <div class="flex gap-2">
-                <UButton
-                  :icon="editingUserId ? 'i-lucide-check' : 'i-lucide-user-plus'"
-                  :label="editingUserId ? '保存修改' : '新增账号'"
-                  @click="saveUser"
-                />
-                <UButton v-if="editingUserId" color="neutral" variant="ghost" icon="i-lucide-x" label="取消" @click="resetUserForm" />
+              <UFormField v-else label="密码">
+                <div class="text-xs text-muted py-2">如需改密码，请用列表里的「重置密码」</div>
+              </UFormField>
+            </div>
+
+            <!-- 教师：身份卡片列表 -->
+            <div v-if="!isStudentTab" class="border-t border-default pt-3">
+              <div class="flex items-center justify-between mb-2">
+                <div>
+                  <span class="text-sm font-medium text-highlighted">教师身份</span>
+                  <span class="text-xs text-muted ml-2">至少一条；点右侧 ⭐ 设为主身份（登录后默认进入的身份）</span>
+                </div>
+                <UButton size="xs" variant="soft" icon="i-lucide-plus" label="添加身份" @click="addIdentityRow" />
+              </div>
+
+              <div class="space-y-2">
+                <div
+                  v-for="row in identityCards"
+                  :key="row.index"
+                  class="rounded-lg border border-default bg-default p-3"
+                  :class="row.r.is_primary ? 'ring-1 ring-primary/40' : ''"
+                >
+                  <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                    <UFormField class="md:col-span-1" label="序号">
+                      <div class="h-8 flex items-center text-sm text-muted">{{ row.index + 1 }}</div>
+                    </UFormField>
+                    <UFormField class="md:col-span-3" label="角色">
+                      <USelect v-model="row.r.role" :items="roleOptions" value-key="value" />
+                    </UFormField>
+                    <UFormField v-if="roleNeedsGrade(row.r.role)" class="md:col-span-3" label="年级">
+                      <USelect :model-value="row.r.grade_id" :items="gradeOpts" value-key="value" @update:model-value="(v) => onGradePicked(row.r, v)" />
+                    </UFormField>
+                    <UFormField v-if="roleNeedsClass(row.r.role)" class="md:col-span-3" label="班级">
+                      <USelect v-model="row.r.class_id" :items="classOptsFor(row.r.grade_id)" value-key="value" />
+                    </UFormField>
+                    <div class="md:col-span-2 flex items-center justify-end gap-1">
+                      <UButton
+                        size="xs"
+                        :color="row.r.is_primary ? 'primary' : 'neutral'"
+                        :variant="row.r.is_primary ? 'soft' : 'ghost'"
+                        :icon="row.r.is_primary ? 'i-lucide-star' : 'i-lucide-star-off'"
+                        :title="row.r.is_primary ? '主身份' : '设为主身份'"
+                        @click="onPrimaryPicked(row.index, true)"
+                      >{{ row.r.is_primary ? '主身份' : '设为主' }}</UButton>
+                      <UButton
+                        size="xs"
+                        color="error"
+                        variant="ghost"
+                        icon="i-lucide-trash-2"
+                        :disabled="uf.roles.length <= 1"
+                        @click="removeRoleRow(row.index)"
+                      />
+                    </div>
+                  </div>
+                  <p v-if="roleHint(row.r.role)" class="text-xs text-muted mt-1 ml-1">{{ roleHint(row.r.role) }}</p>
+                </div>
               </div>
             </div>
 
-            <!-- 文明礼仪监督员 · 多选年级（快捷格） -->
-            <div class="border-t border-default pt-3">
+            <!-- 学生：文明礼仪监督员授权（多选年级） -->
+            <div v-else class="border-t border-default pt-3">
               <div class="flex items-center gap-2 mb-1">
                 <UIcon name="i-lucide-shield-check" class="size-4 text-primary" />
-                <span class="text-sm font-medium text-highlighted">文明礼仪监督员（可勾选多个年级）</span>
+                <span class="text-sm font-medium text-highlighted">授权年级</span>
+                <UBadge v-if="supervisorGradeIds.length" color="primary" variant="subtle" size="sm">已授权 {{ supervisorGradeIds.length }} 个年级</UBadge>
               </div>
-              <p class="text-xs text-muted mb-2">勾选该监督员可检查的年级；勾选多个年级即代表其可跨年级检查。不勾选则本账号不担任监督员。</p>
+              <p class="text-xs text-muted mb-2">学生账号即「文明礼仪监督员」：勾选该学生可检查的年级，可勾多个。</p>
               <div v-if="grades.length" class="flex flex-wrap gap-x-5 gap-y-2">
                 <UCheckbox
                   v-for="g in grades"
@@ -59,49 +112,49 @@
               <p v-else class="text-xs text-muted">暂无年级数据，请先在「年级」页添加年级。</p>
             </div>
 
-            <!-- 多身份配置 -->
-            <div class="border-t border-default pt-3">
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-sm font-medium text-highlighted">用户身份（至少一条，勾选为主身份）</span>
-                <UButton size="xs" variant="soft" icon="i-lucide-plus" label="添加身份" @click="addIdentityRow" />
-              </div>
-              <div v-for="(r, i) in uf.roles" :key="i" class="grid grid-cols-1 md:grid-cols-5 gap-3 items-end mb-2">
-                <UFormField label="角色">
-                  <USelect v-model="r.role" :items="roleOptions" value-key="value" />
-                </UFormField>
-                <UFormField label="年级">
-                  <USelect :model-value="r.grade_id" :items="gradeOpts" value-key="value" @update:model-value="(v) => onGradePicked(r, v)" />
-                </UFormField>
-                <UFormField label="班级">
-                  <USelect v-model="r.class_id" :items="classOptsFor(r.grade_id)" value-key="value" />
-                </UFormField>
-                <UFormField label="主身份">
-                  <UCheckbox :model-value="r.is_primary" @update:model-value="(v) => onPrimaryPicked(i, !!v)" />
-                </UFormField>
-                <UButton
-                  size="xs"
-                  color="error"
-                  variant="soft"
-                  icon="i-lucide-trash-2"
-                  label="删除身份"
-                  :disabled="uf.roles.length <= 1"
-                  @click="removeRoleRow(i)"
-                />
-              </div>
+            <div class="flex items-center gap-2 border-t border-default pt-3">
+              <UButton
+                :icon="editingUserId ? 'i-lucide-check' : 'i-lucide-user-plus'"
+                :label="editingUserId ? '保存修改' : (isStudentTab ? '新增学生账号' : '新增教师账号')"
+                @click="saveUser"
+              />
+              <UButton v-if="editingUserId" color="neutral" variant="ghost" icon="i-lucide-x" label="取消" @click="resetUserForm" />
             </div>
           </div>
         </UCard>
-        <UTable :data="users" :columns="userCols">
+
+        <!-- 列表筛选 -->
+        <div class="flex flex-wrap items-end gap-3">
+          <UFormField label="搜索" class="min-w-[200px]">
+            <UInput v-model="listFilter.keyword" icon="i-lucide-search" :placeholder="isStudentTab ? '学号 / 姓名' : '工号 / 姓名'" class="w-full" />
+          </UFormField>
+          <UFormField v-if="!isStudentTab" label="角色" class="min-w-[140px]">
+            <USelect v-model="listFilter.role" :items="roleFilterOptions" value-key="value" class="w-full" />
+          </UFormField>
+          <UFormField :label="isStudentTab ? '授权年级' : '年级'" class="min-w-[130px]">
+            <USelect v-model="listFilter.grade_id" :items="gradeFilterOptions" value-key="value" class="w-full" />
+          </UFormField>
+          <UFormField label="状态" class="min-w-[110px]">
+            <USelect v-model="listFilter.active" :items="activeFilterOptions" value-key="value" class="w-full" />
+          </UFormField>
+          <UButton v-if="hasListFilter" color="neutral" variant="ghost" icon="i-lucide-x" label="清空筛选" @click="resetListFilter" />
+          <span class="text-sm text-muted ml-auto">共 {{ filteredUsers.length }} / {{ visibleUsers.length }} 条</span>
+        </div>
+
+        <UTable :data="filteredUsers" :columns="userCols">
           <template #role-cell="{ row }">
-            <UBadge color="primary" variant="subtle" size="sm">{{ ROLE_LABEL[row.original.role] }}</UBadge>
+            <span class="font-medium inline-flex items-center text-xs px-2 py-1 gap-1 rounded-md" :class="roleBadgeClass(row.original.role)">{{ ROLE_LABEL[row.original.role] }}</span>
           </template>
           <template #roles-cell="{ row }">
             <div class="flex flex-wrap items-center gap-1.5">
-              <template v-for="(r, idx) in (row.original.roles || [])" :key="r.id || idx">
-                <span v-if="idx > 0" class="text-muted text-xs">/</span>
-                <UBadge :color="r.is_primary ? 'primary' : 'neutral'" variant="subtle" size="sm">
+              <template v-for="(r, idx) in sortedRoles(row.original)" :key="r.id || idx">
+                <span
+                  class="font-medium inline-flex items-center text-xs px-2 py-1 gap-1 rounded-md"
+                  :class="r.is_primary ? roleBadgeSolidClass(r.role) : roleBadgeClass(r.role)"
+                  :title="r.is_primary ? '主身份' : ''"
+                >
                   {{ ROLE_LABEL[r.role] }}<template v-if="r.class_name">·{{ r.class_name }}</template><template v-else-if="r.grade_name">·{{ r.grade_name }}</template>
-                </UBadge>
+                </span>
               </template>
               <span v-if="!row.original.roles?.length" class="text-muted text-xs">—</span>
             </div>
@@ -389,15 +442,23 @@ import { SCORE_LEVEL_OPTIONS, validateScore } from '~/utils/score'
 // 避免拖慢后台首屏与其它页面。
 
 const { user, api, initFromStorage } = useAuth()
-const tab = ref('users')
-const tabs = [
-  { label: '用户账号', value: 'users', icon: 'i-lucide-users' },
+const tab = ref('teachers')
+/** 全部 Tab 定义；hidden:true 的 Tab 不在界面显示，但内容与逻辑保留，未来把 hidden 去掉即可恢复 */
+const allTabs = [
+  { label: '教师账号', value: 'teachers', icon: 'i-lucide-users' },
+  { label: '学生账号', value: 'students', icon: 'i-lucide-graduation-cap' },
   { label: '年级', value: 'grades', icon: 'i-lucide-layers-3' },
   { label: '班级', value: 'classes', icon: 'i-lucide-school' },
   { label: '扣分项模板', value: 'rules', icon: 'i-lucide-list-checks' },
-  { label: '批量导入', value: 'import', icon: 'i-lucide-file-spreadsheet' },
+  // 批量导入：功能与内容保留，暂隐藏（去掉 hidden 即可恢复）
+  { label: '批量导入', value: 'import', icon: 'i-lucide-file-spreadsheet', hidden: true },
 ]
-const roleOptions = ROLE_OPTIONS
+const tabs = computed(() => allTabs.filter((t) => !(t as any).hidden))
+/** 教师身份可选角色（学生/监督员不放这里，学生账号用独立 Tab） */
+const teacherRoleOptions = ROLE_OPTIONS.filter((o) => o.value !== 'student')
+const roleOptions = teacherRoleOptions
+/** 当前是否处于「学生账号」Tab */
+const isStudentTab = computed(() => tab.value === 'students')
 
 const msg = ref(''); const msgOk = ref(false)
 const users = ref<any[]>([]); const grades = ref<any[]>([]); const classes = ref<any[]>([]); const rules = ref<any[]>([])
@@ -425,13 +486,184 @@ const userCols = [
   { id: 'name', accessorKey: 'name', header: '姓名' },
   { id: 'role', accessorKey: 'role', header: '角色' },
   { id: 'roles', accessorKey: 'roles', header: '身份' },
-  { id: 'grade_name', accessorKey: 'grade_name', header: '年级' },
   { id: 'active', accessorKey: 'active', header: '状态' },
   { id: 'actions', header: '操作' },
 ]
 
+/**
+ * 不同身份统一用红色系、以深浅区分（直接用 Tailwind 类，避免依赖主题色别名）。
+ * 副身份用浅红底，主身份用同色号更深/实心，强调「主身份」。
+ */
+const ROLE_BADGE_CLASS: Record<string, string> = {
+  admin: 'bg-red-100 text-red-800 ring-1 ring-inset ring-red-200',
+  principal: 'bg-rose-100 text-rose-800 ring-1 ring-inset ring-rose-200',
+  moral_director: 'bg-red-50 text-red-700 ring-1 ring-inset ring-red-200',
+  grade_director: 'bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200',
+  head_teacher: 'bg-red-200 text-red-900 ring-1 ring-inset ring-red-300',
+  deputy_head_teacher: 'bg-rose-200 text-rose-900 ring-1 ring-inset ring-rose-300',
+  student: 'bg-red-100 text-rose-700 ring-1 ring-inset ring-rose-200',
+}
+function roleBadgeClass(role: string): string {
+  return ROLE_BADGE_CLASS[role] || 'bg-red-50 text-red-700 ring-1 ring-inset ring-red-200'
+}
+/** 主身份：同色系更深/实心红，强调 */
+const ROLE_BADGE_SOLID_CLASS: Record<string, string> = {
+  admin: 'bg-red-800 text-white ring-1 ring-inset ring-red-800',
+  principal: 'bg-rose-700 text-white ring-1 ring-inset ring-rose-700',
+  moral_director: 'bg-red-600 text-white ring-1 ring-inset ring-red-600',
+  grade_director: 'bg-rose-500 text-white ring-1 ring-inset ring-rose-500',
+  head_teacher: 'bg-red-500 text-white ring-1 ring-inset ring-red-500',
+  deputy_head_teacher: 'bg-rose-400 text-white ring-1 ring-inset ring-rose-400',
+  student: 'bg-red-700 text-white ring-1 ring-inset ring-red-700',
+}
+function roleBadgeSolidClass(role: string): string {
+  return ROLE_BADGE_SOLID_CLASS[role] || 'bg-red-600 text-white'
+}
+
+/** 取某条身份对应的年级 id（优先 grade_id，否则按班级反推；校级返回 null） */
+function roleGradeId(r: any): number | null {
+  if (r.grade_id != null && r.grade_id !== 'none') return Number(r.grade_id)
+  if (r.class_id != null && r.class_id !== 'none') {
+    const cls = classes.value.find((c) => String(c.id) === String(r.class_id))
+    if (cls) return Number(cls.grade_id)
+  }
+  return null
+}
+/** 同班内的角色先后：班主任 → 副班主任 → 其他（用于「列表行」排序） */
+const ROLE_RANK: Record<string, number> = {
+  head_teacher: 0,
+  deputy_head_teacher: 1,
+}
+function roleRank(role: string): number {
+  return ROLE_RANK[role] ?? 9
+}
+/**
+ * 同一个人「身份」列内部的显示顺序：
+ *   德育主任 → 年级主任 → 班主任 固定在前；其余角色（副班主任/校长/管理员等）放最后，内部不再细分。
+ */
+const ROLE_DISPLAY_ORDER: Record<string, number> = {
+  moral_director: 0,
+  grade_director: 1,
+  head_teacher: 2,
+}
+function roleDisplayRank(role: string): number {
+  return ROLE_DISPLAY_ORDER[role] ?? 9
+}
+/**
+ * 同一个人「身份」列的显示顺序：先德育主任 → 年级主任 → 班主任，其余角色排最后；
+ * 同序内主身份优先，再按原顺序稳定排列。
+ */
+function sortedRoles(u: any): any[] {
+  const roles = Array.isArray(u?.roles) ? u.roles : []
+  return roles
+    .map((r: any, i: number) => ({ r, i, dr: roleDisplayRank(r.role) }))
+    .sort((a, b) => {
+      if (a.dr !== b.dr) return a.dr - b.dr
+      if (!!a.r.is_primary !== !!b.r.is_primary) return a.r.is_primary ? -1 : 1
+      return a.i - b.i
+    })
+    .map((x) => x.r)
+}
+
 const gradeOpts = computed(() => [{ label: '（无）', value: 'none' }, ...grades.value.map((g) => ({ label: g.name, value: g.id }))])
 const gradeOptsReal = computed(() => grades.value.map((g) => ({ label: g.name, value: g.id })))
+
+/** 是否为「学生账号」（文明礼仪监督员）：其全部身份均为 student；无任何非 student 身份 */
+function isStudentAccount(u: any): boolean {
+  const roles = Array.isArray(u.roles) && u.roles.length ? u.roles : [{ role: u.role }]
+  return roles.every((r: any) => r.role === 'student')
+}
+/** 教师账号列表 / 学生账号列表（两个 Tab 各自只显示对应类型） */
+const teacherAccounts = computed(() => users.value.filter((u) => !isStudentAccount(u)))
+const studentAccounts = computed(() => users.value.filter((u) => isStudentAccount(u)))
+/** 当前 Tab 对应的列表 */
+const visibleUsers = computed(() => (tab.value === 'students' ? studentAccounts.value : teacherAccounts.value))
+
+/**
+ * 整个列表的行排序（与身份列一致的「按班级」口径）：
+ *  - 有班级的人：按班级（年级→班号）升序，同班内 班主任 在副班主任 之前；
+ *  - 没有班级但带年级的人（如纯年级主任）：排在带班级的之后，按年级升序；
+ *  - 校级 / 学生：再往后（学生按学号）。
+ */
+function userSortKey(u: any): { grp: number; g: number; cid: number; rr: number } {
+  const roles = Array.isArray(u?.roles) && u.roles.length ? u.roles : [{ role: u.role, grade_id: u.grade_id, class_id: u.class_id }]
+  // 找该用户「最靠前」的带班级身份
+  const classRoles = roles.filter((r: any) => r.class_id != null && r.class_id !== 'none')
+  if (classRoles.length) {
+    const best = classRoles
+      .map((r: any) => ({ cid: Number(r.class_id), rr: roleRank(r.role) }))
+      .sort((a: any, b: any) => (a.cid - b.cid) || (a.rr - b.rr))[0]
+    const cls = classes.value.find((c) => String(c.id) === String(best.cid))
+    return { grp: 0, g: cls ? Number(cls.grade_id) : Number.MAX_SAFE_INTEGER, cid: best.cid, rr: best.rr }
+  }
+  // 无班级：看是否有年级
+  const gids = roles.map((r: any) => roleGradeId(r)).filter((g: any) => g != null) as number[]
+  if (gids.length) return { grp: 1, g: Math.min(...gids), cid: Number.MAX_SAFE_INTEGER, rr: 9 }
+  // 校级 / 学生
+  return { grp: 2, g: Number.MAX_SAFE_INTEGER, cid: Number.MAX_SAFE_INTEGER, rr: 9 }
+}
+const sortedVisibleUsers = computed(() => {
+  return [...visibleUsers.value].sort((a, b) => {
+    const ka = userSortKey(a), kb = userSortKey(b)
+    if (ka.grp !== kb.grp) return ka.grp - kb.grp
+    if (ka.g !== kb.g) return ka.g - kb.g
+    if (ka.cid !== kb.cid) return ka.cid - kb.cid
+    if (ka.rr !== kb.rr) return ka.rr - kb.rr
+    return String(a.account).localeCompare(String(b.account))
+  })
+})
+
+// ---- 列表筛选（教师 / 学生账号共用一套，切换 Tab 时自动清空）----
+const listFilter = reactive<{ keyword: string; role: string; grade_id: any; active: string }>({
+  keyword: '', role: 'all', grade_id: 'all', active: 'all',
+})
+const roleFilterOptions = computed(() => [
+  { label: '全部角色', value: 'all' },
+  ...teacherRoleOptions.map((o) => ({ label: o.label, value: o.value })),
+])
+const gradeFilterOptions = computed(() => [
+  { label: isStudentTab.value ? '全部年级' : '全部年级', value: 'all' },
+  ...grades.value.map((g) => ({ label: g.name, value: g.id })),
+])
+const activeFilterOptions = [
+  { label: '全部状态', value: 'all' },
+  { label: '启用', value: 'active' },
+  { label: '停用', value: 'inactive' },
+]
+const hasListFilter = computed(() =>
+  !!listFilter.keyword.trim() || listFilter.role !== 'all' || listFilter.grade_id !== 'all' || listFilter.active !== 'all',
+)
+function resetListFilter() {
+  listFilter.keyword = ''; listFilter.role = 'all'; listFilter.grade_id = 'all'; listFilter.active = 'all'
+}
+/** 一条用户身份是否涉及某年级（教师：主/副身份带 grade_id 或班级属该年级；学生：授权年级含该年级） */
+function userHasGrade(u: any, gradeId: number): boolean {
+  const roles = Array.isArray(u.roles) && u.roles.length ? u.roles : [{ role: u.role, grade_id: u.grade_id }]
+  for (const r of roles) {
+    if (r.grade_id != null && Number(r.grade_id) === gradeId) return true
+    if (r.class_id != null) {
+      const cls = classes.value.find((c) => String(c.id) === String(r.class_id))
+      if (cls && Number(cls.grade_id) === gradeId) return true
+    }
+  }
+  return false
+}
+const filteredUsers = computed(() => {
+  const kw = listFilter.keyword.trim().toLowerCase()
+  const gradeId = listFilter.grade_id === 'all' ? null : Number(listFilter.grade_id)
+  return sortedVisibleUsers.value.filter((u) => {
+    if (kw && !(`${u.account}`.toLowerCase().includes(kw) || `${u.name}`.toLowerCase().includes(kw))) return false
+    if (listFilter.role !== 'all') {
+      const roles = Array.isArray(u.roles) && u.roles.length ? u.roles : [{ role: u.role }]
+      if (!roles.some((r: any) => r.role === listFilter.role)) return false
+    }
+    if (gradeId != null && !userHasGrade(u, gradeId)) return false
+    if (listFilter.active === 'active' && !u.active) return false
+    if (listFilter.active === 'inactive' && u.active) return false
+    return true
+  })
+})
+
 const teacherUsers = computed(() =>
   users.value.filter((u) => ['head_teacher', 'deputy_head_teacher'].includes(u.role) || u.roles?.some((r: any) => ['head_teacher', 'deputy_head_teacher'].includes(r.role))),
 )
@@ -445,24 +677,58 @@ const deputyOpts = computed(() => [
 ])
 
 function classOptsFor(gradeId: any) {
+  // 班主任/副班主任：必须先选年级，班级下拉只列该年级的班级
   const list = (!gradeId || gradeId === 'none')
-    ? classes.value
+    ? []
     : classes.value.filter((c) => String(c.grade_id) === String(gradeId))
-  return [{ label: '（无）', value: 'none' }, ...list.map((c) => ({ label: c.name, value: c.id }))]
+  return [{ label: gradeId && gradeId !== 'none' ? '（请选择班级）' : '（请先选年级）', value: 'none' }, ...list.map((c) => ({ label: c.name, value: c.id }))]
 }
 
-/** 顶部「角色/年级」快捷编辑的是主身份行，避免出现两套不一致的数据 */
+/** 主身份行（只用于提交时取 role/grade_id/class_id 冗余列） */
 function primaryRoleRow(): UfRole | undefined {
   return uf.roles.find((r) => r.is_primary) || uf.roles[0]
 }
-const ufRole = computed<string>({
-  get: () => primaryRoleRow()?.role || uf.role,
-  set: (v) => { uf.role = v; const p = primaryRoleRow(); if (p) p.role = v },
-})
-const ufGrade = computed<any>({
-  get: () => primaryRoleRow()?.grade_id ?? uf.grade_id,
-  set: (v) => { uf.grade_id = v ?? 'none'; const p = primaryRoleRow(); if (p) onGradePicked(p, v) },
-})
+
+/** 普通身份卡片：过滤掉 student（监督员由独立的多选授权卡片承载），保留原始下标用于删除/设主 */
+const identityCards = computed<Array<{ r: UfRole; index: number }>>(() =>
+  uf.roles
+    .map((r: UfRole, index: number) => ({ r, index }))
+    .filter((row) => row.r.role !== 'student'),
+)
+
+/** 角色是否需要选年级 / 班级（前端联动，与后端 roleValidation 保持一致）
+ *  - 年级主任：只选年级
+ *  - 班主任/副班主任：先选年级，再选班级（班级按年级过滤） */
+function roleNeedsGrade(role: string): boolean {
+  return role === 'grade_director' || role === 'head_teacher' || role === 'deputy_head_teacher'
+}
+function roleNeedsClass(role: string): boolean {
+  return role === 'head_teacher' || role === 'deputy_head_teacher'
+}
+/** 角色约束提示文案 */
+function roleHint(role: string): string {
+  switch (role) {
+    case 'admin': case 'principal': case 'moral_director':
+      return '校级身份，无需绑定年级/班级'
+    case 'grade_director':
+      return '需绑定一个年级（可管理本年级全部班级）'
+    case 'head_teacher': case 'deputy_head_teacher':
+      return '先选年级，再选该年级下的班级'
+    default:
+      return ''
+  }
+}
+
+/** 监督员身份是否为主身份 */
+const supervisorPrimary = computed<boolean>(() =>
+  uf.roles.some((r: UfRole) => r.role === 'student' && r.is_primary),
+)
+/** 把监督员（第一条 student 身份）设为主身份 */
+function makeSupervisorPrimary() {
+  const idx = uf.roles.findIndex((r: UfRole) => r.role === 'student')
+  if (idx !== -1) onPrimaryPicked(idx, true)
+}
+
 function onGradePicked(row: UfRole, v: any) {
   row.grade_id = v ?? 'none'
   if (row.class_id && row.class_id !== 'none' && row.grade_id !== 'none') {
@@ -548,11 +814,28 @@ function resetUserForm() {
   })
   editingUserId.value = null
 }
+/** 切换 Tab（教师/学生/年级…）时清空筛选；在教师↔学生之间还要清空表单，避免半截数据串到另一类账号 */
+watch(tab, (next, prev) => {
+  resetListFilter()
+  const pair = ['teachers', 'students']
+  if (pair.includes(next) && pair.includes(prev) && next !== prev) resetUserForm()
+})
 function editUser(u: any) {
   editingUserId.value = u.id
-  const roles: UfRole[] = Array.isArray(u.roles) && u.roles.length
+  const rawRoles = Array.isArray(u.roles) && u.roles.length
     ? u.roles.map((r: any) => ({ role: r.role, grade_id: r.grade_id ?? 'none', class_id: r.class_id ?? 'none', is_primary: !!r.is_primary }))
     : [{ role: u.role || 'head_teacher', grade_id: u.grade_id ?? 'none', class_id: u.class_id ?? 'none', is_primary: true }]
+  // 兼容历史数据：班主任/副班主任身份可能只存了 class_id、没存 grade_id；
+  // 这里按班级反推年级，保证「先选年级→班级」下拉能正确回显年级与班级。
+  const roles: UfRole[] = rawRoles.map((r: UfRole) => {
+    if ((r.role === 'head_teacher' || r.role === 'deputy_head_teacher')
+      && (r.grade_id === 'none' || r.grade_id == null)
+      && r.class_id && r.class_id !== 'none') {
+      const cls = classes.value.find((c) => String(c.id) === String(r.class_id))
+      if (cls) r.grade_id = cls.grade_id
+    }
+    return r
+  })
   if (!roles.some((r) => r.is_primary)) roles[0].is_primary = true
   Object.assign(uf, {
     account: u.account,
@@ -564,11 +847,44 @@ function editUser(u: any) {
     roles,
   })
 }
+/** 角色变化时清掉该角色用不到的年级/班级，避免把矛盾数据提交给后端（如校级身份残留年级） */
+watch(
+  () => uf.roles.map((r: UfRole) => r.role).join(','),
+  () => {
+    for (const r of uf.roles) {
+      if (!roleNeedsGrade(r.role) && r.role !== 'student') r.grade_id = 'none'
+      if (!roleNeedsClass(r.role)) r.class_id = 'none'
+    }
+  },
+)
+
+/** 提交前就地校验每条身份的必填范围，给出可读的提示（与后端 roleValidation 规则一致） */
+function validateRolesBeforeSubmit(): string | null {
+  if (isStudentTab.value) {
+    if (!supervisorGradeIds.value.length) return '学生账号至少勾选一个授权年级'
+    return null
+  }
+  for (let i = 0; i < uf.roles.length; i++) {
+    const r = uf.roles[i]
+    if (r.role === 'grade_director' && (r.grade_id === 'none' || r.grade_id == null)) {
+      return `身份 ${i + 1}（年级主任）需要选择一个年级`
+    }
+    if (roleNeedsClass(r.role) && (r.grade_id === 'none' || r.grade_id == null)) {
+      return `身份 ${i + 1}（${ROLE_LABEL[r.role]}）请先选择年级`
+    }
+    if (roleNeedsClass(r.role) && (r.class_id === 'none' || r.class_id == null)) {
+      return `身份 ${i + 1}（${ROLE_LABEL[r.role]}）需要选择一个班级`
+    }
+  }
+  return null
+}
+
 async function saveUser() {
   if (!uf.name) return flash('姓名必填', false)
-  if (!uf.account && !editingUserId.value) return flash('账号必填', false)
-  if (!uf.roles.length) return flash('至少保留一条身份', false)
+  if (!uf.account && !editingUserId.value) return flash(isStudentTab.value ? '学号必填' : '工号必填', false)
   if (!editingUserId.value && !String(uf.password || '').trim()) return flash('请设置初始密码', false)
+  const roleErr = validateRolesBeforeSubmit()
+  if (roleErr) return flash(roleErr, false)
   const primary = primaryRoleRow()!
   const body: any = {
     name: String(uf.name).trim(),
@@ -583,7 +899,7 @@ async function saveUser() {
       flash('✓ 已修改')
     } else {
       await api('/api/admin/users', { method: 'POST', body: { ...body, account: String(uf.account).trim(), password: uf.password } })
-      flash('✓ 已新增')
+      flash(isStudentTab.value ? '✓ 已新增学生账号' : '✓ 已新增教师账号')
     }
     resetUserForm()
     await loadAll()
