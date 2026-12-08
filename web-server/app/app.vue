@@ -3,10 +3,6 @@
     <NuxtLayout v-if="authReady || isLoginPage" :name="layout">
       <NuxtPage />
     </NuxtLayout>
-    <!-- PWA：安装到桌面引导（可关闭，关闭后一段时间不再提示） -->
-    <ClientOnly>
-      <InstallPrompt />
-    </ClientOnly>
   </UApp>
 </template>
 

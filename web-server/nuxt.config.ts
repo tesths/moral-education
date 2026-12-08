@@ -26,30 +26,14 @@ export default defineNuxtConfig({
       title: '德育管理系统 · 教师端',
       meta: [
         { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
-        // ---- PWA / 添加到主屏幕 ----
         { name: 'description', content: '以班级为核心的德育评分管理：整年级加减分、记录查询、周月统计。' },
         { name: 'theme-color', content: '#b91c1c' },
-        // iOS 全屏独立运行（无 Safari 地址栏），配合 manifest display: standalone
-        { name: 'apple-mobile-web-app-capable', content: 'yes' },
-        { name: 'mobile-web-app-capable', content: 'yes' },
-        // 状态栏样式：black-translucent 可让内容延伸到状态栏下（配合安全区 CSS）
-        { name: 'apple-mobile-web-app-status-bar-style', content: 'default' },
-        { name: 'apple-mobile-web-app-title', content: '德育教师端' },
         // 格式检测关闭，避免 iOS 把工号/日期误识别为电话链接
         { name: 'format-detection', content: 'telephone=no' },
-        { name: 'application-name', content: '德育教师端' },
       ],
       link: [
-        { rel: 'manifest', href: '/manifest.webmanifest' },
         { rel: 'icon', type: 'image/x-icon', href: '/icons/favicon.ico' },
         { rel: 'icon', type: 'image/png', sizes: '32x32', href: '/icons/favicon-32.png' },
-        // iOS 主屏图标（iOS 会忽略 manifest icons，必须用 apple-touch-icon）
-        { rel: 'apple-touch-icon', sizes: '180x180', href: '/icons/apple-touch-icon-180.png' },
-        { rel: 'apple-touch-icon', sizes: '152x152', href: '/icons/apple-touch-icon-152.png' },
-        { rel: 'apple-touch-icon', sizes: '167x167', href: '/icons/apple-touch-icon-167.png' },
-        { rel: 'apple-touch-icon', href: '/icons/apple-touch-icon.png' },
-        // iOS 启动图（splash）—— 用图标做占位，避免白屏
-        { rel: 'apple-touch-startup-image', href: '/icons/icon-1024.png' },
       ],
     },
   },

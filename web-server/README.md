@@ -60,15 +60,9 @@ env -u DATABASE_URL node .output/server/index.mjs   # 默认 3000，可 PORT=310
 
 > 🚚 换电脑 / 新机器从零搭建，见 [`../docs/换机迁移与交接指南.md`](../docs/换机迁移与交接指南.md)。
 
-## 📱 教师端 PWA（添加到主屏幕）
+## 📱 关于 PWA
 
-本项目已内置 **PWA** 能力：老师在手机浏览器（iOS Safari / 安卓 Chrome）打开网址 →「添加到主屏幕」，桌面即出现「德育教师端」图标，像 App 一样全屏打开、**改网页即自动更新**，iOS 与安卓同一套、同一网址，无需上架商店 / UDID / 签名。
-
-- **安装与分发图文指引**（可直接转发给老师）：见 [`docs/教师端PWA安装与分发说明.md`](docs/教师端PWA安装与分发说明.md)
-- **实现**：`public/manifest.webmanifest`、`public/sw.js`（接口不缓存、页面网络优先+离线兜底）、`public/icons/*`（全套 + maskable + apple-touch-icon）、`app/plugins/pwa.client.ts`（注册 SW）、`app/components/InstallPrompt.vue`（安装引导条）
-- **自动化验证**：`node scripts/pwa-verify.mjs`（Playwright 模拟 iPhone/安卓，校验可安装、SW、离线；截图落在 `docs/pwa-screenshots/`）
-- **前置要求**：线上需 **HTTPS 域名**（PWA 强制安全上下文），部署方式与下方「线上部署」一致，无需额外步骤
-- 想让老师强制看到安装指引：发 `https://你的域名/login?pwa=1`（`?pwa=ios` / `?pwa=android` 指定指引）
+本项目**已移除 PWA 功能**：不再注册 Service Worker、不再提供 `manifest.webmanifest`，也不会弹出「安装到桌面」引导。老师直接访问网址在浏览器中使用即可。`app/plugins/pwa.client.ts` 仅保留注销旧 Service Worker / 清理旧缓存的逻辑，确保此前安装过的设备自动回到普通网页模式。
 
 ## 🧑‍🎓 学生端（文明礼仪监督员）
 
