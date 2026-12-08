@@ -265,6 +265,40 @@ describe('E2E: 权限隔离', () => {
     const r: any = await $fetch('/api/records', { method: 'POST', body: { class_id: 2, type: 'add', score: 1 }, ...auth(stuT) })
     expect(r.id).toBeTruthy()
   })
+  it('一名监督员可配置多年级（多条 student 身份），登录后同时覆盖这些年级', async () => {
+    const adminT = await login('admin', 'admin123')
+    // 后台「新建用户」的「文明礼仪监督员（多选年级）」格子会提交成多条 student 身份
+    await $fetch('/api/admin/users', {
+      method: 'POST', ...auth(adminT),
+      body: {
+        account: 'e2emultigradesup', name: '多年级监督员', password: 'pw123',
+        roles: [
+          { role: 'student', grade_id: 1, is_primary: true },
+          { role: 'student', grade_id: 2, is_primary: false },
+          { role: 'student', grade_id: 3, is_primary: false },
+        ],
+      },
+    })
+    const session: any = await $fetch('/api/auth/login', {
+      method: 'POST', body: { account: 'e2emultigradesup', password: 'pw123' },
+    })
+    const stuToken = session.token
+    // 一年级班（class 1）、二年级班（class 6）、三年级班（class 12）都可录入
+    for (const classId of [1, 6, 12]) {
+      const r: any = await $fetch('/api/records', {
+        method: 'POST', body: { class_id: classId, type: 'add', score: 1, reason: '多年级检查' }, ...auth(stuToken),
+      })
+      expect(r.id).toBeTruthy()
+    }
+    // 未授权年级（如四年级班级）录入应 403
+    const grades: any[] = await $fetch('/api/admin/grades', auth(adminT))
+    const classes: any[] = await $fetch('/api/admin/classes', auth(adminT))
+    const grade4 = grades.find((g) => g.name === '四年级') || grades[3]
+    const g4Class = classes.find((c) => c.grade_id === grade4.id)
+    await expect($fetch('/api/records', {
+      method: 'POST', body: { class_id: g4Class.id, type: 'add', score: 1 }, ...auth(stuToken),
+    })).rejects.toMatchObject({ statusCode: 403 })
+  })
   it('学生访问后台用户列表 403', async () => {
     const stuT = await login('s1001', '123456')
     await expect($fetch('/api/admin/users', auth(stuT))).rejects.toMatchObject({ statusCode: 403 })

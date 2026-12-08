@@ -40,6 +40,25 @@
               </div>
             </div>
 
+            <!-- 文明礼仪监督员 · 多选年级（快捷格） -->
+            <div class="border-t border-default pt-3">
+              <div class="flex items-center gap-2 mb-1">
+                <UIcon name="i-lucide-shield-check" class="size-4 text-primary" />
+                <span class="text-sm font-medium text-highlighted">文明礼仪监督员（可勾选多个年级）</span>
+              </div>
+              <p class="text-xs text-muted mb-2">勾选该监督员可检查的年级；勾选多个年级即代表其可跨年级检查。不勾选则本账号不担任监督员。</p>
+              <div v-if="grades.length" class="flex flex-wrap gap-x-5 gap-y-2">
+                <UCheckbox
+                  v-for="g in grades"
+                  :key="g.id"
+                  :model-value="isSupervisorGrade(g.id)"
+                  :label="g.name"
+                  @update:model-value="(v) => toggleSupervisorGrade(g.id, !!v)"
+                />
+              </div>
+              <p v-else class="text-xs text-muted">暂无年级数据，请先在「年级」页添加年级。</p>
+            </div>
+
             <!-- 多身份配置 -->
             <div class="border-t border-default pt-3">
               <div class="flex items-center justify-between mb-2">
@@ -450,6 +469,44 @@ function onGradePicked(row: UfRole, v: any) {
     const cls = classes.value.find((c) => c.id === row.class_id)
     if (!cls || String(cls.grade_id) !== String(row.grade_id)) row.class_id = 'none'
   }
+}
+
+// ---- 文明礼仪监督员（多选年级）----
+// 监督员的「可检查年级」用多条 student 身份（每条绑定一个年级）表示。
+// 这个格子把「勾选哪些年级」直接映射成这些 student 身份行，避免管理员逐行添加身份。
+
+/** 当前已勾选为监督员的年级 id 列表（由 uf.roles 中 role=student 的行推导） */
+const supervisorGradeIds = computed<number[]>(() =>
+  uf.roles
+    .filter((r: UfRole) => r.role === 'student' && r.grade_id !== 'none')
+    .map((r: UfRole) => Number(r.grade_id)),
+)
+
+function toggleSupervisorGrade(gradeId: number, checked: boolean) {
+  const gid = Number(gradeId)
+  const idx = uf.roles.findIndex((r: UfRole) => r.role === 'student' && Number(r.grade_id) === gid)
+  if (checked) {
+    if (idx === -1) {
+      // 先清掉「空的默认班主任占位行」，避免只建监督员时残留无效身份
+      const emptyIdx = uf.roles.findIndex(
+        (r: UfRole) => r.role === 'head_teacher' && r.grade_id === 'none' && r.class_id === 'none',
+      )
+      if (emptyIdx !== -1) uf.roles.splice(emptyIdx, 1)
+      const isOnly = uf.roles.length === 0
+      uf.roles.push({ role: 'student', grade_id: gid, class_id: 'none', is_primary: isOnly })
+      if (!uf.roles.some((r: UfRole) => r.is_primary)) uf.roles[0].is_primary = true
+    }
+  } else if (idx !== -1) {
+    const wasPrimary = uf.roles[idx].is_primary
+    uf.roles.splice(idx, 1)
+    if (uf.roles.length === 0) uf.roles.push(emptyRole())
+    else if (wasPrimary) uf.roles[0].is_primary = true
+  }
+}
+
+/** 监督员格子中「某年级」是否已勾选 */
+function isSupervisorGrade(gradeId: any): boolean {
+  return supervisorGradeIds.value.includes(Number(gradeId))
 }
 function onPrimaryPicked(i: number, checked: boolean) {
   if (checked) uf.roles.forEach((r, idx) => { r.is_primary = idx === i })
