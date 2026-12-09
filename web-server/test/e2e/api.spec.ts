@@ -856,3 +856,79 @@ describe('E2E: 批量导入', () => {
     }
   })
 })
+
+describe('E2E: 删除用户账号（教师 / 文明礼仪监督员通用）', () => {
+  it('管理员可删除新创建的教师账号，之后列表不再出现且无法登录', async () => {
+    const adminT = await login('admin', 'admin123')
+    const created: any = await $fetch('/api/admin/users', {
+      method: 'POST',
+      body: {
+        account: 'e2edelteacher', name: '待删教师', password: 'pw123',
+        roles: [{ role: 'head_teacher', class_id: 1, is_primary: true }],
+      },
+      ...auth(adminT),
+    })
+    expect(created.id).toBeGreaterThan(0)
+    await $fetch(`/api/admin/users/${created.id}`, { method: 'DELETE', ...auth(adminT) })
+    const users: any[] = await $fetch('/api/admin/users', auth(adminT))
+    expect(users.find((u) => u.id === created.id)).toBeUndefined()
+    await expect($fetch('/api/auth/login', {
+      method: 'POST', body: { account: 'e2edelteacher', password: 'pw123' },
+    })).rejects.toMatchObject({ statusCode: 401 })
+  })
+
+  it('管理员可删除新创建的文明礼仪监督员，user_roles 一并清理', async () => {
+    const adminT = await login('admin', 'admin123')
+    const created: any = await $fetch('/api/admin/users', {
+      method: 'POST',
+      body: {
+        account: 'e2edelsup', name: '待删监督员', password: 'pw123',
+        roles: [
+          { role: 'student', grade_id: 1, is_primary: true },
+          { role: 'student', grade_id: 2, is_primary: false },
+        ],
+      },
+      ...auth(adminT),
+    })
+    await $fetch(`/api/admin/users/${created.id}`, { method: 'DELETE', ...auth(adminT) })
+    const users: any[] = await $fetch('/api/admin/users', auth(adminT))
+    expect(users.find((u) => u.id === created.id)).toBeUndefined()
+    await expect($fetch(`/api/admin/users/${created.id}`, {
+      method: 'PUT', body: { password: 'x' }, ...auth(adminT),
+    })).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  it('不能删除自己', async () => {
+    const adminT = await login('admin', 'admin123')
+    const me: any = await $fetch('/api/auth/me', auth(adminT))
+    await expect($fetch(`/api/admin/users/${me.id}`, { method: 'DELETE', ...auth(adminT) }))
+      .rejects.toMatchObject({ statusCode: 400 })
+  })
+
+  it('有评分录入记录的账号不能删除（引导改用停用）', async () => {
+    const adminT = await login('admin', 'admin123')
+    const created: any = await $fetch('/api/admin/users', {
+      method: 'POST',
+      body: {
+        account: 'e2edelrecorder', name: '有记录记录员', password: 'pw123',
+        roles: [{ role: 'grade_director', grade_id: 1, is_primary: true }],
+      },
+      ...auth(adminT),
+    })
+    // 用该账号登录后录入一条评分，制造录入记录
+    const recT = await login('e2edelrecorder', 'pw123')
+    await $fetch('/api/records', {
+      method: 'POST',
+      body: { class_id: 1, type: 'subtract', score: 1, reason: '删除保护测试' },
+      ...auth(recT),
+    })
+    await expect($fetch(`/api/admin/users/${created.id}`, { method: 'DELETE', ...auth(adminT) }))
+      .rejects.toMatchObject({ statusCode: 400 })
+  })
+
+  it('非管理员删除用户返回 403', async () => {
+    const stuT = await login('s1001', '123456')
+    await expect($fetch('/api/admin/users/12', { method: 'DELETE', ...auth(stuT) }))
+      .rejects.toMatchObject({ statusCode: 403 })
+  })
+})

@@ -175,6 +175,7 @@
                 @click="toggleUser(row.original)"
               >{{ row.original.active ? '停用' : '启用' }}</UButton>
               <UButton size="xs" variant="soft" icon="i-lucide-key-round" @click="openResetPass(row.original)">重置密码</UButton>
+              <UButton size="xs" color="error" variant="soft" icon="i-lucide-trash-2" label="删除" @click="delUser(row.original)">删除</UButton>
             </div>
           </template>
         </UTable>
@@ -958,6 +959,17 @@ async function toggleRule(r: any) { await api(`/api/admin/rules/${r.id}`, { meth
 async function del(path: string) {
   if (!confirm('确定删除？')) return
   try { await api(path, { method: 'DELETE' }); await loadAll() } catch (e: any) { flash(e.message, false) }
+}
+/** 删除用户账号（教师 / 学生·文明礼仪监督员通用）。后端会拦截：自己、最后一个管理员、有录入记录者。 */
+async function delUser(u: any) {
+  const label = `${u.name || ''}（${u.account || ''}）`
+  if (!confirm(`确定删除账号 ${label}？\n此操作不可恢复。`)) return
+  try {
+    await api(`/api/admin/users/${u.id}`, { method: 'DELETE' })
+    if (editingUserId.value === u.id) resetUserForm()
+    flash('✓ 已删除')
+    await loadAll()
+  } catch (e: any) { flash(e.message, false) }
 }
 
 // ===== 批量导入：全新状态与函数，不影响上方用户/年级/班级/规则 tab =====
