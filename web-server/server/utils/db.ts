@@ -178,19 +178,42 @@ function makePgAdapter(event?: H3Event): DbAdapter {
     // Neon serverless HTTP 直连（无连接复用，回退/本地用）
     if (!_pgSql) _pgSql = neon(url)
     const sql = _pgSql as any
+    // Neon HTTP 每次查询都是独立的跨国 fetch，偶发 fetch failed / 建连超时会直接抛错。
+    // 这里对「瞬时网络类」错误做最多 3 次退避重试，避免一次抖动就返回 500。
+    const isTransient = (e: any) => {
+      const msg = String(e?.message || e || '')
+      return /fetch failed|ECONN|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|network|timeout|terminated|aborted/i.test(msg)
+        // Neon 自身的 "control plane is not running"/冷启动类错误也重试
+        || /control plane is not running|starting up|too many connections/i.test(msg)
+    }
+    const withRetry = async <T>(fn: () => Promise<T>): Promise<T> => {
+      let lastErr: any
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          return await fn()
+        } catch (e) {
+          lastErr = e
+          if (!isTransient(e) || attempt === 2) throw e
+          await new Promise((r) => setTimeout(r, attempt === 0 ? 120 : 350))
+        }
+      }
+      throw lastErr
+    }
     runQuery = async (text, params) => {
       const pgText = toPg(text, params)
-      return (sql.query ? sql.query(pgText, params) : sql(pgText, params)) as any
+      return await withRetry(async () => (sql.query ? await sql.query(pgText, params) : await sql(pgText, params))) as any
     }
     runTx = async (queries) => {
       // Keep NeonQueryPromise objects intact. Wrapping sql.query() in the async
       // runQuery helper turns them into native Promises, which transaction()
       // rejects before sending any SQL.
-      const prepared = queries.map((q) => sql.query(
-        toPg(withReturning(q.text), q.params),
-        q.params,
-      ))
-      return (await sql.transaction(prepared as any)) as any[]
+      return await withRetry(async () => {
+        const prepared = queries.map((q) => sql.query(
+          toPg(withReturning(q.text), q.params),
+          q.params,
+        ))
+        return (await sql.transaction(prepared as any)) as any[]
+      })
     }
   }
 
@@ -295,7 +318,7 @@ export async function getDb(event?: H3Event): Promise<DbAdapter> {
       const adapter = makePgAdapter(event)
       // seed 只需执行一次（进程级），这里仍复用全局 _seedDone
       if (!_seedDone) {
-        _seedDone = ensureSeed(adapter).catch((e) => { _seedDone = null; throw e })
+        _seedDone = runSeedWithRetry(adapter)
       }
       await _seedDone
       return adapter
@@ -318,13 +341,30 @@ export async function getDb(event?: H3Event): Promise<DbAdapter> {
   }
   const adapter = _adapter!
   if (!_seedDone) {
-    _seedDone = ensureSeed(adapter).catch((e) => {
-      _seedDone = null
-      throw e
-    })
+    _seedDone = runSeedWithRetry(adapter)
   }
   await _seedDone
   return adapter
+}
+
+/**
+ * 冷启动 seed 带重试：Neon/跨国连接偶发 fetch 失败时重试最多 3 次，
+ * 避免一次瞬时抖动就把共享的 _seedDone Promise 打成 rejected，
+ * 进而让同期所有并发请求一起 500。最终仍失败才清空全局以便下次重来。
+ */
+async function runSeedWithRetry(adapter: DbAdapter): Promise<void> {
+  let lastErr: any
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await ensureSeed(adapter)
+      return
+    } catch (e) {
+      lastErr = e
+      if (attempt < 2) await new Promise((r) => setTimeout(r, attempt === 0 ? 150 : 400))
+    }
+  }
+  _seedDone = null
+  throw lastErr
 }
 
 /** 供脚本或测试显式指定 Neon 连接串 */
@@ -508,16 +548,23 @@ const ROLE_INDEX_KEY = 'role_assignment_indexes_v1'
 
 async function ensureRoleAssignmentIndexes(db: DbAdapter) {
   if (await getSetting(db, ROLE_INDEX_KEY) === '1') return
-  await db.exec(`
-    CREATE UNIQUE INDEX IF NOT EXISTS ux_user_roles_enabled_primary
-      ON user_roles(user_id) WHERE enabled=1 AND is_primary=1
-  `)
-  await db.exec(`
-    CREATE UNIQUE INDEX IF NOT EXISTS ux_user_roles_enabled_identity
-      ON user_roles(user_id, role, COALESCE(grade_id, 0), COALESCE(class_id, 0))
-      WHERE enabled=1
-  `)
-  await setSetting(db, ROLE_INDEX_KEY, '1')
+  // 注意：getSetting 会吞掉瞬时错误返回 undefined；若因此误判「未建索引」而在抖动期跑 DDL，
+  // 容易再次抛错并把 _seedDone 打成 rejected、成批 500。这里 DDL 全部带 IF NOT EXISTS 幂等，
+  // 且失败不向上抛（下次冷启动重试即可），避免污染并发请求。
+  try {
+    await db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS ux_user_roles_enabled_primary
+        ON user_roles(user_id) WHERE enabled=1 AND is_primary=1
+    `)
+    await db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS ux_user_roles_enabled_identity
+        ON user_roles(user_id, role, COALESCE(grade_id, 0), COALESCE(class_id, 0))
+        WHERE enabled=1
+    `)
+    await setSetting(db, ROLE_INDEX_KEY, '1')
+  } catch {
+    // 瞬时失败忽略：索引 DDL 幂等，下次冷启动会重试；不阻断本次请求。
+  }
 }
 
 async function ensureSeed(db: DbAdapter) {
