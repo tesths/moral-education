@@ -57,3 +57,11 @@ gh secret set VPS_HOST -b 'root@45.125.19.193'
 - 实测一次 `workflow_dispatch`：Worker 部署成功 + `[sync-static] 上传完成`，VPS `/var/www/deyu-static/_nuxt/` 文件已更新。
 - 现状：**push 到 main（改动 web-server/）即自动：测试 → 构建 → 部署 Cloudflare Worker → 同步静态资源到香港 VPS。**
 - 安全提示：`deyu_deploy` 是专用密钥，泄露或需轮换时——从 VPS `authorized_keys` 删掉对应行、重新生成并更新 `VPS_SSH_KEY` Secret 即可。
+
+## 排障：Worker 503「exceeded resource limits」与偶发 500（2026-12-09）
+
+- **Cloudflare 账户是 Free 计划：Worker CPU 限额默认仅 10ms**，且 Free 计划**不支持** `limits.cpu_ms`（`wrangler deploy` 会报 `CPU limits are not supported for the Free plan`，code 100328）。若需长 CPU，须升级付费计划。
+- **现象一：登录接口偶发 500**。根因：线上未配 Hyperdrive，走 `@neondatabase/serverless` HTTP 直连，跨国 fetch 偶发失败且旧代码无重试；冷启动 seed 一次抖动会把共享 `_seedDone` 打成 rejected、清空全局，导致同期并发一起 500。已在 `server/utils/db.ts` 对 Neon HTTP 查询做瞬时错误重试、seed 加重试、索引 DDL 容错。
+- **现象二：密集压测后连续 503「Worker exceeded resource limits」**。这是 **Cloudflare 对短时高频请求触发的临时资源保护/惩罚**，不是持续故障；**冷几十秒~几分钟会自动恢复**。以真实节奏（单用户间隔 1.5~2s、多人 10 并发）实测：登录均 200，无 500/503。**切勿对线上做几十次/秒的压测**，否则会人为触发 503。
+- 健康检查 `/api/health` 不读库，始终应 200；若它 200 但业务接口异常，多半是 DB 连接层或临时限流，而非 Worker 挂死。
+- 本次线上版本已确认为 git 提交 `aba2f4c`（含上述 db 修复），与 GitHub main 一致。
