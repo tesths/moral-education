@@ -67,26 +67,35 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       # ---- 可选：把静态资源镜像到香港 VPS（未配置 VPS_SSH_KEY 时自动跳过）----
-      - name: Prepare SSH (optional)
-        if: ${{ secrets.VPS_SSH_KEY != '' }}
+      - name: Prepare SSH for VPS (skipped if no key)
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
         run: |
+          if [ -z "${VPS_SSH_KEY:-}" ]; then
+            echo "VPS_SSH_KEY 未配置，跳过 VPS 同步"
+            exit 0
+          fi
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          VHOST="${VPS_HOST#*@}"
-          if [ -n "${{ secrets.VPS_KNOWN_HOSTS }}" ]; then
-            printf '%s\n' "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          VHOST="${VPS_HOST:-root@45.125.19.193}"; VHOST="${VHOST#*@}"
+          if [ -n "${VPS_KNOWN_HOSTS:-}" ]; then
+            printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
           else
             ssh-keyscan -H "$VHOST" >> ~/.ssh/known_hosts 2>/dev/null || true
           fi
-          # 让默认 ssh / rsync 对该主机使用 deploy key
           printf 'Host %s\n  IdentityFile ~/.ssh/deploy_key\n  StrictHostKeyChecking accept-new\n' "$VHOST" >> ~/.ssh/config
           chmod 600 ~/.ssh/config
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST || 'root@45.125.19.193' }}
 
-      - name: Sync static assets to VPS (optional)
-        if: ${{ secrets.VPS_SSH_KEY != '' }}
-        run: bash scripts/sync-static.sh
+      - name: Sync static assets to VPS (skipped if no key)
         env:
-          VPS: ${{ secrets.VPS_HOST || 'root@45.125.19.193' }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          if [ -z "${VPS_SSH_KEY:-}" ]; then
+            echo "VPS_SSH_KEY 未配置，跳过 VPS 同步"
+            exit 0
+          fi
+          VPS="${VPS_HOST:-root@45.125.19.193}" bash scripts/sync-static.sh
