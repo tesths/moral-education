@@ -1,0 +1,92 @@
+# Web 端自动部署到 Cloudflare Workers（+ 可选同步静态资源到香港 VPS）
+#
+# 触发：push 到 main（改动 web-server/ 时）或手动触发。
+# 前置（仓库 Settings → Secrets and variables → Actions 里配置）：
+#   必需（Cloudflare）：
+#     CLOUDFLARE_API_TOKEN   具有 Workers Scripts:Edit 权限的 API Token
+#     CLOUDFLARE_ACCOUNT_ID  Cloudflare Account ID（9aef1d0f1734f9f1f2f0f65e57037369）
+#   可选（静态资源镜像到香港 VPS；不配则跳过该步，仅部署 Worker）：
+#     VPS_SSH_KEY            可登录 VPS 的私钥（deploy key，推荐专用密钥）
+#     VPS_HOST               root@45.125.19.193（默认值见下方 env）
+#     VPS_KNOWN_HOSTS        VPS 的 known_hosts 行（留空则首次连接时 ssh-keyscan 获取）
+# 说明：Worker 的运行时密钥 DATABASE_URL / NUXT_JWT_SECRET 已在 Cloudflare 侧持久化，
+#       部署不会清除，无需在 CI 里重复配置。
+name: Web Deploy
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths:
+      - 'web-server/**'
+      - '.github/workflows/web-deploy.yml'
+
+# 同一时间只跑一个部署，避免并发互相覆盖
+concurrency:
+  group: web-deploy-main
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # 与推送同源的代码，跳过被合并/覆盖的旧推送
+    defaults:
+      run:
+        working-directory: web-server
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: web-server/.nvmrc
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.17.0
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test (门禁：测试不通过则不部署)
+        run: pnpm test
+
+      - name: Build for Cloudflare + patch wrangler
+        run: pnpm build:cf
+        env:
+          # wrangler 后续用 API Token 部署，这里构建阶段不需要账号信息
+          NODE_OPTIONS: '--max-old-space-size=4096'
+
+      - name: Deploy Worker to Cloudflare
+        run: |
+          cd .output/server
+          npx wrangler deploy --config wrangler.json
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      # ---- 可选：把静态资源镜像到香港 VPS（未配置 VPS_SSH_KEY 时自动跳过）----
+      - name: Prepare SSH (optional)
+        if: ${{ secrets.VPS_SSH_KEY != '' }}
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          VHOST="${VPS_HOST#*@}"
+          if [ -n "${{ secrets.VPS_KNOWN_HOSTS }}" ]; then
+            printf '%s\n' "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -H "$VHOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          fi
+          # 让默认 ssh / rsync 对该主机使用 deploy key
+          printf 'Host %s\n  IdentityFile ~/.ssh/deploy_key\n  StrictHostKeyChecking accept-new\n' "$VHOST" >> ~/.ssh/config
+          chmod 600 ~/.ssh/config
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST || 'root@45.125.19.193' }}
+
+      - name: Sync static assets to VPS (optional)
+        if: ${{ secrets.VPS_SSH_KEY != '' }}
+        run: bash scripts/sync-static.sh
+        env:
+          VPS: ${{ secrets.VPS_HOST || 'root@45.125.19.193' }}

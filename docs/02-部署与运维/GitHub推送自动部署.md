@@ -1,0 +1,44 @@
+# Web 端 GitHub 推送自动部署
+
+推送代码到 `main`（改动 `web-server/` 时）即可自动部署到 Cloudflare Workers，工作流文件：[`.github/workflows/web-deploy.yml`](../../.github/workflows/web-deploy.yml)。
+
+流程：`pnpm test`（门禁，测试不过不部署）→ `pnpm build:cf` → `wrangler deploy`（Worker）→ 可选 `sync-static.sh`（静态资源镜像到香港 VPS）。
+
+> Worker 的运行时密钥 `DATABASE_URL`、`NUXT_JWT_SECRET` 已在 Cloudflare 侧持久化，部署不会清除，CI 里无需重复配置。
+
+## 一次性配置：仓库 Secrets
+
+在 GitHub 仓库 **Settings → Secrets and variables → Actions → New repository secret** 添加：
+
+| 名称 | 必填 | 说明 |
+|---|---|---|
+| `CLOUDFLARE_API_TOKEN` | ✅ | Cloudflare API Token，权限需含 **Workers Scripts:Edit**（编辑本账号 Worker）。在 Cloudflare 后台 My Profile → API Tokens → Create Token，用「Edit Cloudflare Workers」模板即可。 |
+| `CLOUDFLARE_ACCOUNT_ID` | ✅ | `9aef1d0f1734f9f1f2f0f65e57037369` |
+| `VPS_SSH_KEY` | 可选 | 能登录香港 VPS 的私钥（建议专用 deploy key，`ssh-keygen -t ed25519 -C deyu-deploy`，把公钥加到 VPS 的 `~/.ssh/authorized_keys`）。不配则该步跳过，只部署 Worker、不同步静态。 |
+| `VPS_HOST` | 可选 | 默认 `root@45.125.19.193` |
+| `VPS_KNOWN_HOSTS` | 可选 | VPS 的 known_hosts 行（`ssh-keyscan 45.125.19.193`）；留空则 CI 首次连接时自动 keyscan。 |
+
+## 用 gh CLI 快速设置（推荐）
+
+```bash
+# Cloudflare API Token（粘贴你创建的 token）
+gh secret set CLOUDFLARE_API_TOKEN -b '你的token'
+
+# Account ID（已知）
+gh secret set CLOUDFLARE_ACCOUNT_ID -b '9aef1d0f1734f9f1f2f0f65e57037369'
+
+# 可选：VPS 同步
+gh secret set VPS_SSH_KEY -b "$(cat ~/.ssh/deyu_deploy)"
+gh secret set VPS_HOST -b 'root@45.125.19.193'
+```
+
+## 手动触发 / 查看
+
+- 手动跑一次：仓库 **Actions → Web Deploy → Run workflow**，或 `gh workflow run web-deploy.yml`。
+- 看日志：`gh run list --workflow=web-deploy.yml`、`gh run view <id> --log`。
+
+## 注意
+
+- 部署不修改 Worker 的运行时 Secret（`DATABASE_URL`/`NUXT_JWT_SECRET`）。
+- 若同时保留旧的 `web-ci.yml`，它只做测试；`web-deploy.yml` 内也跑一次测试作为门禁。两者并存无冲突（可后续把 CI 合并）。
+- 首次跑若 Cloudflare 步骤报鉴权错误，检查 `CLOUDFLARE_API_TOKEN` 是否含 **Workers Scripts:Edit** 且 Account 正确。
