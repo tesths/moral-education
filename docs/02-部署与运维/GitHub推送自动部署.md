@@ -42,3 +42,10 @@ gh secret set VPS_HOST -b 'root@45.125.19.193'
 - 部署不修改 Worker 的运行时 Secret（`DATABASE_URL`/`NUXT_JWT_SECRET`）。
 - 若同时保留旧的 `web-ci.yml`，它只做测试；`web-deploy.yml` 内也跑一次测试作为门禁。两者并存无冲突（可后续把 CI 合并）。
 - 首次跑若 Cloudflare 步骤报鉴权错误，检查 `CLOUDFLARE_API_TOKEN` 是否含 **Workers Scripts:Edit** 且 Account 正确。
+
+## 已启用（2026-12-09）
+
+- 已配置 Secrets：`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`。
+- 已用一次 push 实测跑通整条流水线：测试 → build:cf → `wrangler deploy`（Worker）全部成功；VPS 同步因未配置 `VPS_SSH_KEY` 自动跳过。
+- 当前状态：**push 到 main（改动 web-server/）即自动部署 Worker**；如需同时把静态资源镜像到香港 VPS，再补 `VPS_SSH_KEY`（及可选 `VPS_HOST`/`VPS_KNOWN_HOSTS`）即可。
+- 注意：所用 API Token 设了有效期（`expires_on` 约一周），到期前需在 Cloudflare 续期/重建并更新 Secret，否则部署会鉴权失败。
