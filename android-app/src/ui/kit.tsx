@@ -2,7 +2,7 @@
 // Features import these; they never import nsh/base controls directly or style
 // controls themselves. Colors are theme tokens only (no raw hex / palette classes).
 
-import { type JSX, Image, Text, View, token, platform } from "nsh";
+import { type JSX, type AutoComplete, Image, Text, View, token, platform } from "nsh";
 import { Button, Input, Select } from "nsh/base";
 import { DateTimePicker } from "nsh/mobile";
 import { ICON, type IconName } from "./icons";
@@ -158,6 +158,10 @@ export function Field(props: {
   masked?: boolean;
   keyboardType?: "default" | "number-pad" | "decimal-pad" | "email-address" | "phone-pad";
   returnKeyType?: "default" | "done" | "go" | "next" | "search" | "send";
+  /** 提示系统该输入框填写的内容（自动填充），如 "username" / "current-password" / "off"。 */
+  autoComplete?: AutoComplete;
+  /** 交给系统的拼写/纠错（关掉可避免中文联想）。 */
+  autoCorrect?: boolean;
   multiline?: boolean;
   testID?: string;
 }) {
@@ -173,6 +177,8 @@ export function Field(props: {
           masked={props.masked}
           keyboardType={props.keyboardType ?? "default"}
           returnKeyType={props.returnKeyType}
+          autoComplete={props.autoComplete}
+          autoCorrect={props.autoCorrect}
           multiline={props.multiline}
           testID={props.testID}
           autoCapitalize="none"

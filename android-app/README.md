@@ -130,6 +130,11 @@ nsh run App.tsx --target android --device <serial>    # 热更新安装
 - 验证（Playwright 浏览器渲染 1280×800 / 1024×600 / 820×1180 / 390×844）：两栏正常、提交按钮均在首屏可见、Toast 在按钮之上；截图见 `docs/v9-tablet-land-*.png`、`docs/v9-phone-mine.png`。
 - **日期改用系统日期控件**：录入页「日期」由文本输入改为 **`nsh/mobile` 的 `DateTimePicker`（Android 原生系统日期选择器）**——点击弹出系统日历对话框（Material 日历，年月切换、日格选择、Cancel/OK）；`max=今天` 使未来日期置灰不可选。桌面/Web 无此原生控件，自动回退为文本输入（供开发预览）。新增 `ui` 层组件 `DateField`（`src/ui/kit.tsx`）封装，页面从 `ui` 层使用。实机截图 `docs/v9-datefield-record.png`（原生日期胶囊）、`docs/v9-datefield-dialog.png`（系统日历对话框）。
 
+## v10 · 空闲退出改为 20 分钟 + 登录默认英文输入法
+- **空闲自动退出（30 分钟 → 20 分钟）**：`src/store.ts` 的 `IDLE_LIMIT_MS` 由 `30 * 60 * 1000` 改为 `20 * 60 * 1000`；连续 20 分钟无操作即静默退出、回到登录页，规则与实现方式不变。
+- **登录默认英文输入法**：登录页账号框改用 `keyboardType="email-address"`（拉丁/英文键盘，不支持中文联想）、`autoCorrect={false}`、`autoComplete="username"`；密码框保持密码键盘（本身即英文），补充 `autoComplete="current-password"`、`autoCorrect={false}`。为此在 `src/ui/kit.tsx` 的 `Field` 上新增 `autoComplete` / `autoCorrect` 透传。
+- 无头测试相应更新：空闲退出断言由「快进 31 分钟」改为「快进 21 分钟」触发 20 分钟阈值。
+
 ## 测试覆盖
 - **无头测试**（`nsh test`）**19 项**，覆盖登录、超时与手动重试、升级迁移旧服务器地址、恢复自定义地址、录入与撤销、筛选和空闲退出。
 - **Android 运行时测试**（`nsh test --target android`）在 API 35 arm64 模拟器上运行同一套测试。

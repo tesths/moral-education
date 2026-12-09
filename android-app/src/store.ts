@@ -6,9 +6,9 @@ export const authUser = signal<User | null>(null);
 export const booted = signal(false);
 
 // ---- 会话空闲超时（纯客户端）----
-// 30 分钟内没有任何操作（触屏 / 回到前台）即自动退出登录，
+// 20 分钟内没有任何操作（触屏 / 回到前台）即自动退出登录并回到登录页，
 // 用于强制学生每次使用都重新登录自己的账号，避免别人顶用已登录的机器。
-export const IDLE_LIMIT_MS = 30 * 60 * 1000;
+export const IDLE_LIMIT_MS = 20 * 60 * 1000;
 export const IDLE_TICK_MS = 15 * 1000;
 let lastActivityAt = 0;
 let idleTimer: number | undefined;

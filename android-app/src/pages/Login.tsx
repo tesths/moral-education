@@ -66,7 +66,9 @@ export function Login(props: { onDone: () => void }) {
             value={account()}
             onChange={(v) => account.set(v)}
             placeholder="请输入账号，如 s1001"
-            keyboardType="default"
+            keyboardType="email-address"
+            autoComplete="username"
+            autoCorrect={false}
             testID="account"
           />
           <Field
@@ -76,6 +78,8 @@ export function Login(props: { onDone: () => void }) {
             onSubmit={submit}
             placeholder="请输入密码"
             masked
+            autoComplete="current-password"
+            autoCorrect={false}
             returnKeyType="go"
             testID="password"
           />

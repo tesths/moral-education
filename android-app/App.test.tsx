@@ -488,7 +488,7 @@ test("『我的』只显示本人提交，不含他人记录", async () => {
   expect(texts).not.toContain("别人的扣分"); // 他人的不应出现
 });
 
-test("空闲 30 分钟后自动退出登录（静默回登录页）", async () => {
+test("空闲 20 分钟后自动退出登录（静默回登录页）", async () => {
   const app = await open("./App.tsx", { network: network(), clock: {} });
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
@@ -497,8 +497,8 @@ test("空闲 30 分钟后自动退出登录（静默回登录页）", async () =
   await app.waitFor("录入评分");
   expect(app.shows("id:account")).toBe(false);
 
-  // 快进 31 分钟（无任何操作）→ 触发 30 分钟空闲退出
-  await app.clock!.runFor(31 * 60 * 1000);
+  // 快进 21 分钟（无任何操作）→ 触发 20 分钟空闲退出
+  await app.clock!.runFor(21 * 60 * 1000);
   await app.waitFor("id:account");
 
   // 会话已被清除
@@ -513,21 +513,21 @@ test("登录后有操作会重置空闲计时，不会中途退出", async () =>
   await app.keyboard.press("Enter");
   await app.waitFor("录入评分");
 
-  // 快进 20 分钟
-  await app.clock!.runFor(20 * 60 * 1000);
+  // 快进 15 分钟
+  await app.clock!.runFor(15 * 60 * 1000);
   // 做一次操作（切到「我的」再切回「录入」），重置空闲计时
   await app.press("我的");
   await app.waitFor("我提交的");
   await app.press("录入");
   await app.waitFor("录入评分");
 
-  // 再快进 20 分钟（距上次操作 20 分钟，仍在 30 分钟阈值内）
-  await app.clock!.runFor(20 * 60 * 1000);
+  // 再快进 15 分钟（距上次操作 15 分钟，仍在 20 分钟阈值内）
+  await app.clock!.runFor(15 * 60 * 1000);
   // 仍然登录中，未回到登录页
   expect(app.shows("id:account")).toBe(false);
   expect(app.shows("录入评分")).toBe(true);
 
-  // 再空闲 31 分钟才退出
-  await app.clock!.runFor(31 * 60 * 1000);
+  // 再空闲 21 分钟才退出
+  await app.clock!.runFor(21 * 60 * 1000);
   await app.waitFor("id:account");
 });
