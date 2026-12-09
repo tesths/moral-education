@@ -130,7 +130,13 @@ const msgOk = ref(false)
 const grades = ref<any[]>([])
 const classes = ref<any[]>([])
 
-const columns = [
+/** 班主任 / 副班主任查询扣分时看不到录入人（来源） */
+const hideRecorder = computed(() => {
+  const role = user.value?.role
+  return role === 'head_teacher' || role === 'deputy_head_teacher'
+})
+
+const columns = computed(() => [
   { accessorKey: 'created_at', header: '时间', size: 160 },
   { accessorKey: 'class_name', header: '班级', size: 90 },
   { accessorKey: 'type', header: '类型', size: 80 },
@@ -142,9 +148,11 @@ const columns = [
     meta: { class: { th: 'text-center', td: 'text-center' } },
   },
   { accessorKey: 'reason', header: '理由', size: 320 },
-  { accessorKey: 'recorder', header: '录入人（来源）', size: 220 },
+  ...(hideRecorder.value
+    ? []
+    : [{ accessorKey: 'recorder', header: '录入人（来源）', size: 220 }]),
   { id: 'actions', header: '操作', size: 90 },
-]
+])
 const typeOptions = [{ label: '全部', value: 'all' }, { label: '扣分', value: 'subtract' }, { label: '加分', value: 'add' }]
 
 /** 可跨年级查看的角色：校长 / 德育主任 / 管理员 / 文明礼仪监督员 */

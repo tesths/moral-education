@@ -192,7 +192,7 @@
         <template #reason-cell="{ row }">
           <span :class="row.original.reason ? '' : 'text-muted'">{{ row.original.reason || '—' }}</span>
         </template>
-        <template #recorder-cell="{ row }">{{ row.original.recorder_name }}（{{ roleLabel(row.original.recorder_role) }}）</template>
+        <template v-if="!hideRecorder" #recorder-cell="{ row }">{{ row.original.recorder_name }}（{{ roleLabel(row.original.recorder_role) }}）</template>
         <template #actions-cell="{ row }">
           <UButton
             v-if="canVoidRecord(row.original, user)"
@@ -280,15 +280,21 @@ const filledCount = computed(() => blocks.value.reduce(
 /** 分值只允许 0.5 / 1 / 1.5 / 2 四个档位 */
 const scoreLevelOptions = SCORE_LEVEL_OPTIONS
 
-const columns = [
+/** 班主任 / 副班主任查询扣分时看不到录入人（来源） */
+const hideRecorder = computed(() => {
+  const role = user.value?.role
+  return role === 'head_teacher' || role === 'deputy_head_teacher'
+})
+
+const columns = computed(() => [
   { accessorKey: 'created_at', header: '日期', size: 150 },
   { accessorKey: 'class_name', header: '班级', size: 90 },
   { accessorKey: 'rule_name', header: '项目', size: 120 },
   { accessorKey: 'score', header: '分值', size: 80, meta: { class: { th: 'text-center', td: 'text-center' } } },
   { accessorKey: 'reason', header: '理由', size: 260 },
-  { accessorKey: 'recorder', header: '录入人', size: 160 },
+  ...(hideRecorder.value ? [] : [{ accessorKey: 'recorder', header: '录入人', size: 160 }]),
   { accessorKey: 'actions', header: '操作', size: 80 },
-]
+])
 
 function roleLabel(role: string) {
   return ROLE_LABEL[role as Role] || role

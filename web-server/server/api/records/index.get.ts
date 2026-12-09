@@ -39,7 +39,7 @@ export default defineEventHandler(async (event) => {
   const rawOffset = Number(q.offset)
   const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0
 
-  return await db.prepare(`
+  const rows = await db.prepare(`
     SELECT r.*, c.name AS class_name,
            COALESCE(ri.name, r.custom_rule_name) AS rule_name, ri.category,
            u.name AS recorder_name, u.role AS recorder_role
@@ -48,6 +48,14 @@ export default defineEventHandler(async (event) => {
     LEFT JOIN rule_items ri ON ri.id=r.rule_item_id
     JOIN users u ON u.id=r.recorder_user_id
     WHERE ${where.join(' AND ')}
-    ORDER BY r.created_at DESC, r.id DESC
+    ORDER BY c.grade_id, c.id, r.created_at DESC, r.id DESC
     LIMIT ? OFFSET ?`).all(...params, limit, offset)
+
+  // 班主任 / 副班主任：查询扣分时看不到录入人（来源），避免暴露检查员身份。
+  // 前端已隐藏该列，这里再兜底清空字段，防止接口直接返回录入人信息。
+  const isHeadTeacher = user.role === 'head_teacher' || user.role === 'deputy_head_teacher'
+  if (isHeadTeacher) {
+    return rows.map((r: any) => ({ ...r, recorder_name: null, recorder_role: null }))
+  }
+  return rows
 })

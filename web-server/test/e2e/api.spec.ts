@@ -494,6 +494,32 @@ describe('E2E: 评分录入与统计', () => {
     expect(second.length).toBe(2)
     expect(second[0].id).not.toBe(first[0].id)
   })
+
+  it('记录查询默认按一年级→六年级、班级号升序排列', async () => {
+    const adminT = await login('admin', 'admin123')
+    const [classes, records]: [any[], any[]] = await Promise.all([
+      $fetch('/api/admin/classes', auth(adminT)) as any,
+      $fetch('/api/records?limit=10000', auth(adminT)) as any,
+    ])
+    const classMeta = new Map(classes.map((c) => [c.id, c]))
+    const ordered = records.every((r, i) => {
+      if (i === 0) return true
+      const prev = classMeta.get(records[i - 1].class_id)!
+      const cur = classMeta.get(r.class_id)!
+      if (prev.grade_id !== cur.grade_id) return prev.grade_id < cur.grade_id
+      return prev.id <= cur.id
+    })
+    expect(ordered).toBe(true)
+  })
+
+  it('班主任查询扣分时看不到录入人（recorder 字段清空）', async () => {
+    const adminT = await login('admin', 'admin123')
+    await $fetch('/api/admin/users', { method: 'POST', body: { account: 'e2eht2', name: 'E2E班主任2', role: 'head_teacher', password: 'pw123', class_id: 1 }, ...auth(adminT) })
+    const htT = await login('e2eht2', 'pw123')
+    const recs: any[] = await $fetch('/api/records', auth(htT))
+    expect(recs.length).toBeGreaterThan(0)
+    expect(recs.every((r) => r.recorder_name === null && r.recorder_role === null)).toBe(true)
+  })
 })
 
 describe('E2E: 新分层角色（校长/德育主任/文明礼仪监督员）', () => {
