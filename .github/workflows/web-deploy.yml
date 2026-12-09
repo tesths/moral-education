@@ -67,7 +67,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
       # ---- 可选：把静态资源镜像到香港 VPS（未配置 VPS_SSH_KEY 时自动跳过）----
-      - name: Prepare SSH for VPS (skipped if no key)
+      - name: Prepare SSH for VPS
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
@@ -89,7 +89,7 @@ jobs:
           printf 'Host %s\n  IdentityFile ~/.ssh/deploy_key\n  StrictHostKeyChecking accept-new\n' "$VHOST" >> ~/.ssh/config
           chmod 600 ~/.ssh/config
 
-      - name: Sync static assets to VPS (skipped if no key)
+      - name: Sync static assets to VPS
         env:
           VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
           VPS_HOST: ${{ secrets.VPS_HOST }}

@@ -49,3 +49,11 @@ gh secret set VPS_HOST -b 'root@45.125.19.193'
 - 已用一次 push 实测跑通整条流水线：测试 → build:cf → `wrangler deploy`（Worker）全部成功；VPS 同步因未配置 `VPS_SSH_KEY` 自动跳过。
 - 当前状态：**push 到 main（改动 web-server/）即自动部署 Worker**；如需同时把静态资源镜像到香港 VPS，再补 `VPS_SSH_KEY`（及可选 `VPS_HOST`/`VPS_KNOWN_HOSTS`）即可。
 - 注意：所用 API Token 设了有效期（`expires_on` 约一周），到期前需在 Cloudflare 续期/重建并更新 Secret，否则部署会鉴权失败。
+
+## VPS 静态同步已启用（2026-12-09）
+
+- 生成专用 deploy 密钥 `~/.ssh/deyu_deploy`（ed25519），公钥已追加到 VPS `root@45.125.19.193:~/.ssh/authorized_keys`（不影响个人登录密钥）。
+- 已配置 Secrets：`VPS_SSH_KEY`（专用私钥）、`VPS_HOST=root@45.125.19.193`、`VPS_KNOWN_HOSTS`（固定 host key）。
+- 实测一次 `workflow_dispatch`：Worker 部署成功 + `[sync-static] 上传完成`，VPS `/var/www/deyu-static/_nuxt/` 文件已更新。
+- 现状：**push 到 main（改动 web-server/）即自动：测试 → 构建 → 部署 Cloudflare Worker → 同步静态资源到香港 VPS。**
+- 安全提示：`deyu_deploy` 是专用密钥，泄露或需轮换时——从 VPS `authorized_keys` 删掉对应行、重新生成并更新 `VPS_SSH_KEY` Secret 即可。
