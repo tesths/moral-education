@@ -26,8 +26,8 @@
 
             <!-- 基本信息 -->
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
-              <UFormField :label="isStudentTab ? '学号' : '工号'">
-                <UInput v-model="uf.account" :disabled="!!editingUserId" :placeholder="isStudentTab ? '学号' : '工号'" />
+              <UFormField :label="isStudentTab ? '登录账号' : '工号'">
+                <UInput v-model="uf.account" :disabled="!!editingUserId" :placeholder="isStudentTab ? '登录账号（拼音）' : '工号'" />
               </UFormField>
               <UFormField label="姓名"><UInput v-model="uf.name" placeholder="真实姓名" /></UFormField>
               <UFormField v-if="!editingUserId" label="初始密码">
@@ -126,7 +126,7 @@
         <!-- 列表筛选 -->
         <div class="flex flex-wrap items-end gap-3">
           <UFormField label="搜索" class="min-w-[200px]">
-            <UInput v-model="listFilter.keyword" icon="i-lucide-search" :placeholder="isStudentTab ? '学号 / 姓名' : '工号 / 姓名'" class="w-full" />
+            <UInput v-model="listFilter.keyword" icon="i-lucide-search" :placeholder="isStudentTab ? '登录账号 / 姓名' : '工号 / 姓名'" class="w-full" />
           </UFormField>
           <UFormField v-if="!isStudentTab" label="角色" class="min-w-[140px]">
             <USelect v-model="listFilter.role" :items="roleFilterOptions" value-key="value" class="w-full" />
@@ -583,7 +583,7 @@ const visibleUsers = computed(() => (tab.value === 'students' ? studentAccounts.
  * 整个列表的行排序（与身份列一致的「按班级」口径）：
  *  - 有班级的人：按班级（年级→班号）升序，同班内 班主任 在副班主任 之前；
  *  - 没有班级但带年级的人（如纯年级主任）：排在带班级的之后，按年级升序；
- *  - 校级 / 学生：再往后（学生按学号）。
+ *  - 校级 / 学生：再往后（学生按登录账号）。
  */
 function userSortKey(u: any): { grp: number; g: number; cid: number; rr: number } {
   const roles = Array.isArray(u?.roles) && u.roles.length ? u.roles : [{ role: u.role, grade_id: u.grade_id, class_id: u.class_id }]
@@ -881,7 +881,7 @@ function validateRolesBeforeSubmit(): string | null {
 
 async function saveUser() {
   if (!uf.name) return flash('姓名必填', false)
-  if (!uf.account && !editingUserId.value) return flash(isStudentTab.value ? '学号必填' : '工号必填', false)
+  if (!uf.account && !editingUserId.value) return flash(isStudentTab.value ? '登录账号必填' : '工号必填', false)
   if (!editingUserId.value && !String(uf.password || '').trim()) return flash('请设置初始密码', false)
   const roleErr = validateRolesBeforeSubmit()
   if (roleErr) return flash(roleErr, false)

@@ -18,10 +18,10 @@
 
       <UCard class="shadow-lg shadow-gray-900/5 ring-1 ring-gray-200/70 dark:ring-gray-800/70">
         <form class="space-y-4" @submit.prevent="onLogin">
-          <UFormField label="工号 / 学号">
+          <UFormField label="工号 / 登录账号">
             <UInput
               v-model="account"
-              placeholder="请输入工号或学号"
+              placeholder="请输入工号或登录账号"
               icon="i-lucide-user-round"
               size="lg"
               class="w-full"
