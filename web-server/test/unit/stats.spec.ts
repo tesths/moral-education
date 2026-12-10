@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { rangeOf, fmtDate } from '~~/server/utils/stats'
+import { rangeOf, fmtDate, parseRange } from '~~/server/utils/stats'
 
 describe('fmtDate', () => {
   it('格式化为 YYYY-MM-DD', () => {
@@ -65,5 +65,35 @@ describe('rangeOf - 自然月', () => {
     const [from, to] = rangeOf('month', '2028-02-10')
     expect(from).toBe('2028-02-01')
     expect(to).toBe('2028-02-29')
+  })
+})
+
+describe('parseRange - 自定义起止日期', () => {
+  it('合法的 from/to 原样返回', () => {
+    expect(parseRange('2026-11-01', '2026-11-15')).toEqual(['2026-11-01', '2026-11-15'])
+  })
+
+  it('from 晚于 to 时自动对调', () => {
+    expect(parseRange('2026-11-15', '2026-11-01')).toEqual(['2026-11-01', '2026-11-15'])
+  })
+
+  it('同一天允许', () => {
+    expect(parseRange('2026-11-10', '2026-11-10')).toEqual(['2026-11-10', '2026-11-10'])
+  })
+
+  it('缺任一参数返回 null', () => {
+    expect(parseRange(undefined, '2026-11-01')).toBeNull()
+    expect(parseRange('2026-11-01', undefined)).toBeNull()
+    expect(parseRange()).toBeNull()
+  })
+
+  it('非法日期返回 null', () => {
+    expect(parseRange('2026-02-30', '2026-03-01')).toBeNull()
+    expect(parseRange('2026-13-01', '2026-12-01')).toBeNull()
+    expect(parseRange('abc', '2026-12-01')).toBeNull()
+  })
+
+  it('兼容带时间的 ISO 串，取日期部分', () => {
+    expect(parseRange('2026-11-01T09:00:00', '2026-11-15 12:00:00')).toEqual(['2026-11-01', '2026-11-15'])
   })
 })

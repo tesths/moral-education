@@ -1,14 +1,22 @@
 import { requireRole } from '~~/server/utils/session'
 import { getDb } from '~~/server/utils/db'
 import { classScopeFor } from '~~/server/utils/access'
-import { rangeOf } from '~~/server/utils/stats'
+import { rangeOf, parseRange } from '~~/server/utils/stats'
 
 export default defineEventHandler(async (event) => {
   // H1：监督员 student 的 classScopeFor 为 null（全部班级），不得直接读取全校统计
   const user = await requireRole(event, 'admin', 'principal', 'moral_director', 'grade_director', 'head_teacher', 'deputy_head_teacher')
   const q = getQuery(event)
-  const period = q.period === 'month' ? 'month' : 'week'
-  const [from, to] = rangeOf(period as any, q.ref as string | undefined)
+  // 默认：自然周（本周一~周日）。传 from 且 to 时按自定义区间；否则兼容旧的 period/ref 参数。
+  const custom = parseRange(q.from as string | undefined, q.to as string | undefined)
+  let from: string
+  let to: string
+  if (custom) {
+    ;[from, to] = custom
+  } else {
+    const period = q.period === 'month' ? 'month' : 'week'
+    ;[from, to] = rangeOf(period as any, q.ref as string | undefined)
+  }
 
   const db = await getDb(event)
   // classes 与 grades 互不依赖，并行取回（Neon HTTP 每次查询一个往返，减少串行等待）
@@ -21,7 +29,7 @@ export default defineEventHandler(async (event) => {
   let classFilter = ''
   const params: any[] = [from, to]
   if (scope !== null) {
-    if (scope.length === 0) return { period, from, to, rows: [], groups: [] }
+    if (scope.length === 0) return { from, to, rows: [], groups: [] }
     classFilter = ` AND c.id IN (${scope.map(() => '?').join(',')})`
     params.push(...scope)
   }
@@ -54,5 +62,5 @@ export default defineEventHandler(async (event) => {
     })
     .filter((g) => g.rows.length > 0)
 
-  return { period, from, to, rows, groups }
+  return { from, to, rows, groups }
 })

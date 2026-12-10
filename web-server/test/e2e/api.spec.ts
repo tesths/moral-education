@@ -439,6 +439,26 @@ describe('E2E: 权限隔离', () => {
     const r: any = await $fetch('/api/stats/summary?period=week', auth(adminT))
     expect(r.rows.length).toBe(34)
   })
+  it('自定义起止日期：按 from/to 区间统计并原样回显', async () => {
+    const adminT = await login('admin', 'admin123')
+    const r: any = await $fetch('/api/stats/summary?from=2026-01-01&to=2026-01-31', auth(adminT))
+    expect(r.from).toBe('2026-01-01')
+    expect(r.to).toBe('2026-01-31')
+    expect(r.rows.length).toBe(34)
+  })
+  it('自定义区间开始晚于结束：服务端自动对调后回显升序区间', async () => {
+    const adminT = await login('admin', 'admin123')
+    const r: any = await $fetch('/api/stats/summary?from=2026-03-31&to=2026-03-01', auth(adminT))
+    expect(r.from).toBe('2026-03-01')
+    expect(r.to).toBe('2026-03-31')
+  })
+  it('非法 from/to 回退到默认自然周区间', async () => {
+    const adminT = await login('admin', 'admin123')
+    const r: any = await $fetch('/api/stats/summary?from=2026-02-30&to=bad', auth(adminT))
+    // 非法日期 parseRange 返回 null，回退到默认自然周：from <= to 且 rows 正常
+    expect(r.rows.length).toBe(34)
+    expect(r.from <= r.to).toBe(true)
+  })
 })
 
 describe('E2E: 评分录入与统计', () => {

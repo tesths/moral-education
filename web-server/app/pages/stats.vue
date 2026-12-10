@@ -7,15 +7,14 @@
           <h3 class="font-semibold text-lg text-highlighted">班级评分统计</h3>
         </div>
       </template>
-      <div class="grid grid-cols-2 md:grid-cols-3 gap-3 items-end">
-        <UFormField label="统计周期">
-          <USelect v-model="period" :items="periodOptions" value-key="value" data-testid="period-select" />
-        </UFormField>
-        <UFormField label="参考日期（留空=今天）"><UInput v-model="refDate" type="date" /></UFormField>
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
+        <UFormField label="开始日期"><UInput v-model="fromDate" type="date" data-testid="stats-from" /></UFormField>
+        <UFormField label="结束日期"><UInput v-model="toDate" type="date" data-testid="stats-to" /></UFormField>
         <UButton icon="i-lucide-chart-column-increasing" :loading="loading" data-testid="stats-btn" @click="run">统计</UButton>
+        <UButton variant="soft" icon="i-lucide-rotate-ccw" data-testid="stats-reset" @click="resetToWeek">恢复本周</UButton>
       </div>
       <p class="mt-3 text-sm text-muted" data-testid="stats-range">
-        {{ period === 'week' ? '本周（自然周 周一~周日）' : '本月（自然月）' }} 区间：{{ data?.from }} ~ {{ data?.to }}
+        统计区间：{{ data?.from }} ~ {{ data?.to }}
       </p>
     </UCard>
 
@@ -53,11 +52,10 @@
 
 <script setup lang="ts">
 const { api, initFromStorage } = useAuth()
-const period = ref<'week' | 'month'>('week')
-const refDate = ref('')
+const fromDate = ref('')
+const toDate = ref('')
 const data = ref<any>(null)
 const loading = ref(false)
-const periodOptions = [{ label: '自然周', value: 'week' }, { label: '自然月', value: 'month' }]
 const columns = [
   { accessorKey: 'rank', header: '排名' },
   { accessorKey: 'class_name', header: '班级' },
@@ -92,13 +90,34 @@ const gradeGroups = computed(() => {
   }))
 })
 
-watch(period, run)
+watch([fromDate, toDate], run)
+
+/** 计算当前自然周（周一~周日）的起止日期，格式 YYYY-MM-DD */
+function currentWeek(): [string, string] {
+  const d = new Date()
+  const diffToMon = (d.getDay() + 6) % 7
+  const start = new Date(d.getFullYear(), d.getMonth(), d.getDate() - diffToMon)
+  const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6)
+  const fmt = (x: Date) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
+  return [fmt(start), fmt(end)]
+}
+
+/** 恢复为本周自然周区间并统计（赋值触发 watch 自动统计） */
+function resetToWeek() {
+  const [f, t] = currentWeek()
+  fromDate.value = f
+  toDate.value = t
+}
 
 async function run() {
+  // 起止都必须有值；若开始晚于结束，自动对调
+  let f = fromDate.value
+  let t = toDate.value
+  if (!f || !t) return
+  if (f > t) { const tmp = f; f = t; t = tmp }
   loading.value = true
   try {
-    const p = new URLSearchParams({ period: period.value })
-    if (refDate.value) p.set('ref', refDate.value)
+    const p = new URLSearchParams({ from: f, to: t })
     data.value = await api<any>(`/api/stats/summary?${p.toString()}`)
   } finally {
     loading.value = false
@@ -107,6 +126,9 @@ async function run() {
 
 onMounted(() => {
   initFromStorage()
-  run()
+  const [f, t] = currentWeek()
+  // 赋值会触发 watch([fromDate, toDate]) 自动统计，无需再手动 run
+  fromDate.value = f
+  toDate.value = t
 })
 </script>
