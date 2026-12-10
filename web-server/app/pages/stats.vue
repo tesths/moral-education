@@ -47,6 +47,38 @@
     <UCard v-if="!gradeGroups.length">
       <UEmpty icon="i-lucide-chart-no-axes-combined" title="暂无数据" description="换个统计周期或参考日期试试" />
     </UCard>
+
+    <!-- 教师视角：年级主任 / 德育主任的加减分落到班级正、副班主任名下后的教师排名 -->
+    <UCard v-if="teacherGroups.length" variant="subtle" data-testid="teacher-stats-table">
+      <template #header>
+        <div class="flex items-center gap-2">
+          <UIcon name="i-lucide-user-check" class="size-5 text-primary" />
+          <h3 class="font-semibold text-highlighted">教师加减分排名（正/副班主任名下）</h3>
+        </div>
+      </template>
+      <div class="space-y-4">
+        <div v-for="g in teacherGroups" :key="g.grade_id">
+          <h4 class="mb-1 text-sm font-medium text-muted">{{ g.grade_name }}</h4>
+          <UTable :data="g.rows" :columns="teacherColumns" :empty-state="{ label: '暂无数据' }">
+            <template #rank-cell="{ row }">
+              <UBadge :color="row.original.rank === 1 ? 'warning' : 'neutral'" variant="subtle" size="sm">
+                {{ row.original.rank }}
+              </UBadge>
+            </template>
+            <template #teacher_role-cell="{ row }">
+              <UBadge :color="row.original.teacher_role === 'deputy_head_teacher' ? 'info' : 'primary'" variant="subtle" size="sm">
+                {{ row.original.teacher_role === 'deputy_head_teacher' ? '副班主任' : '班主任' }}
+              </UBadge>
+            </template>
+            <template #add_total-cell="{ row }"><span class="text-success font-semibold">+{{ row.original.add_total }}</span></template>
+            <template #sub_total-cell="{ row }"><span class="text-error font-semibold">-{{ row.original.sub_total }}</span></template>
+            <template #net_score-cell="{ row }">
+              <span :class="row.original.net_score >= 0 ? 'text-success' : 'text-error'" class="font-semibold">{{ row.original.net_score }}</span>
+            </template>
+          </UTable>
+        </div>
+      </div>
+    </UCard>
   </div>
 </template>
 
@@ -63,6 +95,34 @@ const columns = [
   { accessorKey: 'sub_total', header: '扣分合计', meta: { class: { th: 'text-center', td: 'text-center' } } },
   { accessorKey: 'net_score', header: '净分', meta: { class: { th: 'text-center', td: 'text-center' } } },
 ]
+
+const teacherColumns = [
+  { accessorKey: 'rank', header: '排名' },
+  { accessorKey: 'class_name', header: '班级' },
+  { accessorKey: 'teacher_name', header: '教师' },
+  { accessorKey: 'teacher_role', header: '岗位' },
+  { accessorKey: 'add_total', header: '加分合计', meta: { class: { th: 'text-center', td: 'text-center' } } },
+  { accessorKey: 'sub_total', header: '扣分合计', meta: { class: { th: 'text-center', td: 'text-center' } } },
+  { accessorKey: 'net_score', header: '净分', meta: { class: { th: 'text-center', td: 'text-center' } } },
+]
+
+/** 教师视角分组：按年级聚合后端返回的 teacher_rows，组内按「班级号+正副班」排序（正班在副班前） */
+const teacherGroups = computed(() => {
+  const list = (data.value?.teacher_rows || []) as any[]
+  if (!list.length) return []
+  const byGrade = new Map<string | number, any[]>()
+  for (const r of list) {
+    const key = r.grade_id ?? r.grade_name
+    if (!byGrade.has(key)) byGrade.set(key, [])
+    byGrade.get(key)!.push(r)
+  }
+  return Array.from(byGrade, ([grade_id, rows]) => ({
+    grade_id,
+    grade_name: rows[0]?.grade_name ?? '',
+    rows: [...rows].sort((a, b) =>
+      (Number(a.class_id) - Number(b.class_id)) || (Number(a.role_order) - Number(b.role_order))),
+  }))
+})
 
 /** 优先读后端分组结果；兼容旧响应：按 grade_name 从 rows 临时分组并重排名 */
 const gradeGroups = computed(() => {

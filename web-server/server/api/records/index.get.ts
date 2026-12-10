@@ -20,6 +20,15 @@ export default defineEventHandler(async (event) => {
     where.push('r.recorder_user_id=?')
     params.push(user.id)
   }
+  // 分析对象视角：
+  // - target=class：只看班级记录（教师归属为空），用于班级维度展示
+  // - target=teacher：只看教师记录（教师归属非空），用于正副班主任维度展示
+  // 不传则两种都返回（兼容旧调用）。
+  const target = q.target as string | undefined
+  if (target === 'class') where.push('r.target_teacher_user_id IS NULL')
+  else if (target === 'teacher') where.push('r.target_teacher_user_id IS NOT NULL')
+  const target_teacher_user_id = q.target_teacher_user_id as string | undefined
+  if (target_teacher_user_id) { where.push('r.target_teacher_user_id=?'); params.push(Number(target_teacher_user_id)) }
   const from = q.from as string | undefined
   const to = q.to as string | undefined
   const grade_id = q.grade_id as string | undefined
@@ -42,11 +51,13 @@ export default defineEventHandler(async (event) => {
   const rows = await db.prepare(`
     SELECT r.*, c.name AS class_name,
            COALESCE(ri.name, r.custom_rule_name) AS rule_name, ri.category,
-           u.name AS recorder_name, u.role AS recorder_role
+           u.name AS recorder_name, u.role AS recorder_role,
+           t.name AS target_teacher_name, t.role AS target_teacher_role
     FROM records r
     JOIN classes c ON c.id=r.class_id
     LEFT JOIN rule_items ri ON ri.id=r.rule_item_id
     JOIN users u ON u.id=r.recorder_user_id
+    LEFT JOIN users t ON t.id=r.target_teacher_user_id
     WHERE ${where.join(' AND ')}
     ORDER BY c.grade_id, c.id, r.created_at DESC, r.id DESC
     LIMIT ? OFFSET ?`).all(...params, limit, offset)

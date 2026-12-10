@@ -21,6 +21,8 @@ export default defineEventHandler(async (event) => {
   // 已作废的记录重复撤销按幂等成功处理
   if (record.status !== 'void') {
     await db.prepare("UPDATE records SET status='void' WHERE id=? AND status='active'").run(id)
+    // 连带作废该班级记录派生的教师记录（正/副班归属），避免教师名下分数残留
+    await db.prepare("UPDATE records SET status='void' WHERE source_record_id=? AND status='active'").run(id)
   }
   return { ok: true }
 })

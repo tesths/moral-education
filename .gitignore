@@ -41,3 +41,6 @@ web-server/backups/
 **/pwa-screenshots/
 web-server/docs/screenshots/
 android-app/docs/live-test/
+
+# 截图验收产物（含演示姓名/班级，不入库）
+web-server/screenshots-verify/

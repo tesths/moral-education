@@ -3,6 +3,7 @@ import { getDb } from '~~/server/utils/db'
 import { isSchoolWide } from '~~/server/utils/access'
 import { normalizeRecordDate } from '~~/server/utils/recordDate'
 import { scoreError } from '~~/server/utils/score'
+import { resolveTeacherTargets, computeRecordSignedScore, isTeacherScopedRole } from '~~/server/utils/teacherTarget'
 
 /**
  * 批量录入（加分/扣分），支持两种入口：
@@ -64,10 +65,13 @@ export default defineEventHandler(async (event) => {
     if (!ri) throw createError({ statusCode: 400, statusMessage: '扣分项不存在' })
   }
 
-  if (useEntries) {
-    if (entries.length === 0) return { count: 0, grade_id, ids: [] }
+  // 该年级班级（含正副班主任），用于解析教师归属；两种入口都填到此处，供后续写教师记录复用
+  let gradeClasses: any[] = []
 
-    const gradeClasses = await db.prepare('SELECT id,name FROM classes WHERE grade_id=?').all(grade_id) as any[]
+  if (useEntries) {
+    if (entries.length === 0) return { count: 0, grade_id, ids: [], teacher_record_ids: [], teacher_count: 0 }
+
+    gradeClasses = await db.prepare('SELECT id,name,head_teacher_user_id,deputy_head_teacher_user_id FROM classes WHERE grade_id=?').all(grade_id) as any[]
     const validClassIds = new Set(gradeClasses.map((c) => c.id))
 
     for (let i = 0; i < entries.length; i++) {
@@ -108,8 +112,9 @@ export default defineEventHandler(async (event) => {
     if (scoreErr) throw createError({ statusCode: 400, statusMessage: scoreErr })
     const score = Number(rawScore)
 
-    const classes = await db.prepare('SELECT id,name FROM classes WHERE grade_id=? ORDER BY id').all(grade_id) as any[]
+    const classes = await db.prepare('SELECT id,name,head_teacher_user_id,deputy_head_teacher_user_id FROM classes WHERE grade_id=? ORDER BY id').all(grade_id) as any[]
     if (classes.length === 0) throw createError({ statusCode: 400, statusMessage: '该年级下暂无班级' })
+    gradeClasses = classes
     await assertRuleExists(rule_item_id)
 
     for (const cls of classes) {
@@ -144,5 +149,36 @@ export default defineEventHandler(async (event) => {
 
   const results = queries.length ? await db.transaction(queries) : []
   const ids = results.map((r) => Number(r.lastInsertRowid))
-  return { count: ids.length, grade_id, ids }
+
+  // 年级主任 / 德育主任的加减分：为每个班级的正、副班主任各补一条教师记录。
+  // 教师记录用 source_record_id 指向刚写入的班级记录，撤销班级记录时连带作废。
+  const teacher_record_ids: number[] = []
+  if (isTeacherScopedRole(user.role) && payload.length) {
+    const classTeacherMap = new Map<any, any>()
+    for (const c of gradeClasses) classTeacherMap.set(c.id, c)
+
+    const teacherQueries: Array<{ text: string; params: any[] }> = []
+    payload.forEach((item, idx) => {
+      const cls = classTeacherMap.get(item.class_id)
+      const targets = resolveTeacherTargets(cls)
+      if (!targets.length) return
+      const sourceId = ids[idx]
+      const teacherScore = computeRecordSignedScore(item.type, item.score)
+      for (const tid of targets) {
+        teacherQueries.push({
+          text: 'INSERT INTO records(class_id,student_id,rule_item_id,custom_rule_name,type,score,reason,recorder_user_id,created_at,target_teacher_user_id,source_record_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+          params: [
+            item.class_id, null, item.rule_item_id, item.custom_rule_name,
+            item.type, teacherScore, item.reason, user.id, recordDate, tid, sourceId,
+          ],
+        })
+      }
+    })
+    if (teacherQueries.length) {
+      const trResults = await db.transaction(teacherQueries)
+      for (const tr of trResults) teacher_record_ids.push(Number(tr.lastInsertRowid))
+    }
+  }
+
+  return { count: ids.length, grade_id, ids, teacher_record_ids, teacher_count: teacher_record_ids.length }
 })

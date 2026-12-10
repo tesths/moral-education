@@ -5,7 +5,7 @@ export default defineEventHandler(async (event) => {
   await requireRole(event, 'admin')
   const id = Number(getRouterParam(event, 'id'))
   const b = await readBody(event)
-  (await getDb(event))
+  await (await getDb(event))
     .prepare('UPDATE classes SET name=?, grade_id=?, head_teacher_user_id=?, deputy_head_teacher_user_id=? WHERE id=?')
     .run(
       b.name,

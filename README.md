@@ -39,7 +39,7 @@ nsh package App.tsx --target android     # 打 APK → .nsh/out/德育监督.apk
 
 | 范围 | 命令 | 最近结果 |
 |---|---|---|
-| Web 全量（unit + nuxt + e2e） | `cd web-server && pnpm test` | 179 / 179 通过 |
+| Web 全量（unit + nuxt + e2e） | `cd web-server && pnpm test` | 231 / 231 通过 |
 | Android 无头集成 | `cd android-app && nsh test` | 19 / 19 通过 |
 | 教师端真实浏览器 E2E | 见 `docs/03-测试报告/` | 见测试报告 |
 | Web 统一登录浏览器验收 | `cd web-server && pnpm build && node scripts/web-login-verify.mjs` | 使用临时演示库，需安装 Chromium |

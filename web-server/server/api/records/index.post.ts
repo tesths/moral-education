@@ -3,6 +3,7 @@ import { getDb } from '~~/server/utils/db'
 import { canRecordClass } from '~~/server/utils/access'
 import { normalizeRecordDate } from '~~/server/utils/recordDate'
 import { scoreError } from '~~/server/utils/score'
+import { resolveTeacherTargets, computeRecordSignedScore, isTeacherScopedRole } from '~~/server/utils/teacherTarget'
 
 export default defineEventHandler(async (event) => {
   // 监督员、年级主任、德育主任可录入；管理员与校长不参与加减分
@@ -44,5 +45,23 @@ export default defineEventHandler(async (event) => {
   const r = await db
     .prepare('INSERT INTO records(class_id,student_id,rule_item_id,custom_rule_name,type,score,reason,recorder_user_id,created_at) VALUES(?,?,?,?,?,?,?,?,?)')
     .run(class_id, student_id, rule_item_id, custom_rule_name, type, signed, reason, user.id, recordDate)
-  return { id: Number(r.lastInsertRowid) }
+  const classRecordId = Number(r.lastInsertRowid)
+
+  // 年级主任 / 德育主任的加减分：除班级记录外，再为班级每位正、副班主任各落一条教师记录，
+  // 使加减分同时计入到正副班头上（班级统计仍只算班级记录，避免翻倍）。
+  const teacher_record_ids: number[] = []
+  if (isTeacherScopedRole(user.role)) {
+    const targets = resolveTeacherTargets(cls)
+    if (targets.length) {
+      const teacherScore = computeRecordSignedScore(type as 'add' | 'subtract', score)
+      const queries = targets.map((tid) => ({
+        text: 'INSERT INTO records(class_id,student_id,rule_item_id,custom_rule_name,type,score,reason,recorder_user_id,created_at,target_teacher_user_id,source_record_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+        params: [class_id, null, rule_item_id, custom_rule_name, type, teacherScore, reason, user.id, recordDate, tid, classRecordId],
+      }))
+      const results = await db.transaction(queries)
+      for (const tr of results) teacher_record_ids.push(Number(tr.lastInsertRowid))
+    }
+  }
+
+  return { id: classRecordId, teacher_record_ids }
 })

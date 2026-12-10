@@ -367,7 +367,8 @@ async function voidRecord(row: any) {
 
 async function loadMine() {
   // 查询接口按权限返回范围内的记录，这里按提交人过滤；limit 取上限以覆盖全部历史录入
-  const all = await api<any[]>('/api/records?limit=10000')
+  // 只取班级记录，避免把派生的正/副班教师记录也算作「我提交的检查记录」
+  const all = await api<any[]>('/api/records?target=class&limit=10000')
   mine.value = all.filter((r) => r.recorder_user_id === user.value?.id)
 }
 

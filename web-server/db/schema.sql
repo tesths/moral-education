@@ -71,7 +71,11 @@ CREATE TABLE IF NOT EXISTS records (
   reason TEXT,
   recorder_user_id INTEGER NOT NULL REFERENCES users(id),
   created_at TEXT NOT NULL DEFAULT to_char(now() AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD HH24:MI:SS'),
-  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','void'))
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','void')),
+  -- 教师归属：空=班级记录；非空=归到该教师（班级正/副班主任）名下的记录
+  target_teacher_user_id INTEGER REFERENCES users(id),
+  -- 教师记录指向来源班级记录 id，撤销班级记录时连带作废
+  source_record_id INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS settings (
@@ -81,3 +85,5 @@ CREATE TABLE IF NOT EXISTS settings (
 
 CREATE INDEX IF NOT EXISTS idx_records_class ON records(class_id);
 CREATE INDEX IF NOT EXISTS idx_records_created ON records(created_at);
+CREATE INDEX IF NOT EXISTS idx_records_teacher ON records(target_teacher_user_id);
+CREATE INDEX IF NOT EXISTS idx_records_source ON records(source_record_id);

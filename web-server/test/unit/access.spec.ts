@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classScopeFor, canRecordClass, canManageAdmin, canVoidRecord, isSchoolWide } from '~~/server/utils/access'
+import { classScopeFor, canRecordClass, canManageAdmin, canVoidRecord, isSchoolWide, canScoreTeachers } from '~~/server/utils/access'
 
 const classes = [
   { id: 1, grade_id: 1 },
@@ -91,5 +91,23 @@ describe('canVoidRecord', () => {
     expect(canVoidRecord({ role: 'admin' })).toBe(true)
     expect(canVoidRecord({ role: 'principal' })).toBe(false)
     expect(canVoidRecord({ role: 'moral_director' })).toBe(false)
+  })
+})
+
+describe('canScoreTeachers - 正副班主任直接加减分权限', () => {
+  const cls = { id: 1, grade_id: 2 }
+  it('年级主任仅本年级', () => {
+    expect(canScoreTeachers({ role: 'grade_director', grade_id: 2 }, cls)).toBe(true)
+    expect(canScoreTeachers({ role: 'grade_director', grade_id: 3 }, cls)).toBe(false)
+  })
+  it('德育主任任意班级', () => {
+    expect(canScoreTeachers({ role: 'moral_director' }, cls)).toBe(true)
+  })
+  it('学生监督员 / 班主任 / 管理员 / 校长 不允许', () => {
+    expect(canScoreTeachers({ role: 'student' }, cls)).toBe(false)
+    expect(canScoreTeachers({ role: 'head_teacher', class_id: 1 }, cls)).toBe(false)
+    expect(canScoreTeachers({ role: 'deputy_head_teacher', class_id: 1 }, cls)).toBe(false)
+    expect(canScoreTeachers({ role: 'admin' }, cls)).toBe(false)
+    expect(canScoreTeachers({ role: 'principal' }, cls)).toBe(false)
   })
 })

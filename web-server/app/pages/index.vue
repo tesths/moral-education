@@ -44,6 +44,23 @@
         </UBadge>
       </div>
 
+      <!-- 我自己的分数（本周）：年级主任/德育主任加减分落到我名下的合计 -->
+      <UCard variant="subtle" data-testid="my-own-score">
+        <div class="flex items-baseline justify-between flex-wrap gap-2">
+          <div class="flex items-center gap-2">
+            <UIcon name="i-lucide-user-round-check" class="size-5 text-primary" />
+            <h4 class="font-semibold text-highlighted">我的分数（本周）</h4>
+          </div>
+          <div class="flex items-center gap-3 text-sm">
+            <span class="text-muted">加分 <b class="text-success">+{{ myOwnWeek?.add_total ?? 0 }}</b></span>
+            <span class="text-muted">扣分 <b class="text-error">-{{ myOwnWeek?.sub_total ?? 0 }}</b></span>
+            <span class="text-muted">净分
+              <b :class="(myOwnWeek?.net_score ?? 0) >= 0 ? 'text-success' : 'text-error'">{{ myOwnWeek?.net_score ?? 0 }}</b>
+            </span>
+          </div>
+        </div>
+      </UCard>
+
       <!-- 本班分数概览（本周）：加分合计 / 扣分合计 / 净分 -->
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <UCard variant="subtle">
@@ -109,7 +126,9 @@
       <div class="flex items-baseline justify-between flex-wrap gap-2">
         <div class="flex items-center gap-2">
           <UIcon name="i-lucide-chart-no-axes-column-increasing" class="size-6 text-primary" />
-          <h3 class="text-xl font-semibold text-highlighted">本周概览</h3>
+          <h3 class="text-xl font-semibold text-highlighted" data-testid="workbench-title">
+            {{ user?.role === 'grade_director' ? '年级主任工作台' : '本周概览' }}
+          </h3>
         </div>
         <UBadge color="primary" variant="subtle" icon="i-lucide-calendar-days" size="md">
           统计区间：{{ stats?.from }} ~ {{ stats?.to }}
@@ -148,6 +167,40 @@
             </span>
           </template>
         </UTable>
+      </UCard>
+
+      <!-- 正副班（教师）加减分：排在班级分数下方，按「班级1→6，先正班再副班」 -->
+      <UCard v-if="teacherGroups.length" variant="subtle" data-testid="workbench-teacher-section">
+        <template #header>
+          <div class="flex items-center gap-2">
+            <UIcon name="i-lucide-user-check" class="size-5 text-primary" />
+            <h4 class="font-semibold text-highlighted">正副班加减分（教师名下）</h4>
+            <span class="text-xs text-muted">按班级顺序、先正班后副班</span>
+          </div>
+        </template>
+        <div class="space-y-4">
+          <div v-for="g in teacherGroups" :key="g.grade_id">
+            <h5 class="mb-1 text-sm font-medium text-muted">{{ g.grade_name }}</h5>
+            <UTable :data="g.rows" :columns="teacherColumns" :empty-state="{ label: '暂无正副班数据' }">
+              <template #teacher_role-cell="{ row }">
+                <UBadge :color="row.original.teacher_role === 'deputy_head_teacher' ? 'info' : 'primary'" variant="subtle" size="sm">
+                  {{ row.original.teacher_role === 'deputy_head_teacher' ? '副班' : '正班' }}
+                </UBadge>
+              </template>
+              <template #add_total-cell="{ row }">
+                <span class="text-success font-semibold">+{{ row.original.add_total }}</span>
+              </template>
+              <template #sub_total-cell="{ row }">
+                <span class="text-error font-semibold">-{{ row.original.sub_total }}</span>
+              </template>
+              <template #net_score-cell="{ row }">
+                <span :class="row.original.net_score >= 0 ? 'text-success' : 'text-error'" class="font-semibold">
+                  {{ row.original.net_score }}
+                </span>
+              </template>
+            </UTable>
+          </div>
+        </div>
       </UCard>
     </template>
   </div>
@@ -252,6 +305,42 @@ const groups = computed<StatGroup[]>(() => {
 /** 班主任：接口已按本班过滤，rows 至多一行 */
 const classWeek = computed<StatRow | null>(() => ((weekStats.value?.rows || []) as StatRow[])[0] ?? null)
 
+/** 我的分数（本周）：从 stats.teacher_rows 里取 target_teacher_user_id = 我 的那一行 */
+const myOwnWeek = computed<any | null>(() => {
+  const rows = (weekStats.value?.teacher_rows || []) as any[]
+  return rows.find((r) => Number(r.teacher_id) === Number(user.value?.id)) ?? null
+})
+
+/** 正副班（教师）表列 */
+const teacherColumns = [
+  { accessorKey: 'class_name', header: '班级' },
+  { accessorKey: 'teacher_name', header: '教师' },
+  { accessorKey: 'teacher_role', header: '岗位', meta: centered },
+  { accessorKey: 'add_total', header: '加分', meta: centered },
+  { accessorKey: 'sub_total', header: '扣分', meta: centered },
+  { accessorKey: 'net_score', header: '净分', meta: centered },
+]
+
+/**
+ * 正副班分组：按年级聚合 stats.teacher_rows，组内保持后端返回顺序
+ * （SQL 已按「班级号升序 + 正班在副班前」排列）。
+ */
+const teacherGroups = computed<{ grade_id: any; grade_name: string; rows: any[] }[]>(() => {
+  const list = ((stats.value?.teacher_rows || []) as any[])
+  if (!list.length) return []
+  const byGrade = new Map<any, any[]>()
+  for (const r of list) {
+    const key = r.grade_id ?? r.grade_name
+    if (!byGrade.has(key)) byGrade.set(key, [])
+    byGrade.get(key)!.push(r)
+  }
+  return Array.from(byGrade, ([grade_id, rows]) => {
+    const sorted = [...rows].sort((a, b) =>
+      (Number(a.class_id) - Number(b.class_id)) || (Number(a.role_order) - Number(b.role_order)))
+    return { grade_id, grade_name: rows[0]?.grade_name ?? '', rows: sorted }
+  }).sort((a, b) => gradeOrder(a as any) - gradeOrder(b as any))
+})
+
 /** 本周扣分记录按项目（rule_name）聚合：次数 + 扣分合计 */
 const weekSubItems = computed<SubItem[]>(() => {
   const map = new Map<string, SubItem>()
@@ -304,7 +393,7 @@ onMounted(async () => {
       latest.value = mine[0] || null
     } else if (role === 'head_teacher' || role === 'deputy_head_teacher') {
       weekStats.value = await api<any>('/api/stats/summary?period=week')
-      const p = new URLSearchParams({ type: 'subtract' })
+      const p = new URLSearchParams({ type: 'subtract', target: 'class' })
       if (weekStats.value?.from) p.set('from', weekStats.value.from)
       if (weekStats.value?.to) p.set('to', weekStats.value.to)
       // 第二段查询依赖统计返回的 from/to 区间，无法提前并行；但这里只是本班少量记录

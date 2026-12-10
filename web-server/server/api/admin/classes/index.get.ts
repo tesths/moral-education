@@ -11,6 +11,7 @@ export default defineEventHandler(async (event) => {
   const where = scope === null ? '' : `WHERE c.id IN (${scope.map(() => '?').join(',')})`
   return await db.prepare(`
     SELECT c.id, c.name, c.grade_id, g.name AS grade_name,
+           c.head_teacher_user_id, c.deputy_head_teacher_user_id,
            u.name AS head_teacher_name,
            d.name AS deputy_head_teacher_name
     FROM classes c JOIN grades g ON g.id=c.grade_id

@@ -91,6 +91,21 @@ export function canRecordClass(user: UserLike, cls: ClassLike): boolean {
   return true
 }
 
+/** 可对班级正/副班主任直接加减分的角色：仅年级主任（本年级）与德育主任（任意班级） */
+const TEACHER_SCORE_ROLES: Role[] = ['grade_director', 'moral_director']
+
+/**
+ * 是否允许给该班级的正/副班主任直接加减分：
+ * - 年级主任：仅本年级班级
+ * - 德育主任：任意班级
+ * - 其他角色（含学生监督员、班主任）：不允许
+ */
+export function canScoreTeachers(user: UserLike, cls: ClassLike): boolean {
+  if (!TEACHER_SCORE_ROLES.includes(user.role)) return false
+  if (user.role === 'grade_director') return cls.grade_id === user.grade_id
+  return true
+}
+
 /** 是否可进入后台管理（配置类页面） */
 export function canManageAdmin(user: UserLike): boolean {
   return user.role === 'admin'

@@ -100,7 +100,7 @@ function withReturning(text: string): string {
 const NUMERIC_COLUMNS = new Set([
   'id', 'grade_id', 'class_id', 'student_id', 'rule_item_id', 'recorder_user_id',
   'head_teacher_user_id', 'active', 'score', 'default_score', 'enabled',
-  'is_primary', 'user_id',
+  'is_primary', 'user_id', 'target_teacher_user_id', 'source_record_id',
   'c', 'record_count', 'add_total', 'sub_total', 'net_score', 'rank',
 ])
 
@@ -450,7 +450,9 @@ function initSqliteSchema(db: any) {
     reason TEXT,
     recorder_user_id INTEGER NOT NULL REFERENCES users(id),
     created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
-    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','void'))
+    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','void')),
+    target_teacher_user_id INTEGER,
+    source_record_id INTEGER
   );
   CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
@@ -458,6 +460,8 @@ function initSqliteSchema(db: any) {
   );
   CREATE INDEX IF NOT EXISTS idx_records_class ON records(class_id);
   CREATE INDEX IF NOT EXISTS idx_records_created ON records(created_at);
+  CREATE INDEX IF NOT EXISTS idx_records_teacher ON records(target_teacher_user_id);
+  CREATE INDEX IF NOT EXISTS idx_records_source ON records(source_record_id);
   `)
 }
 
@@ -545,6 +549,8 @@ const MIGRATION_DEPUTY_KEY = 'mig_deputy_support_v1'
 const SEEDED_KEY = 'db_seeded_v1'
 /** 角色身份唯一索引迁移标记。 */
 const ROLE_INDEX_KEY = 'role_assignment_indexes_v1'
+/** 教师归属（records.target_teacher_user_id / source_record_id）迁移标记。 */
+const TEACHER_TARGET_KEY = '{{SECRET_zhcnfgnp}}'
 
 async function ensureRoleAssignmentIndexes(db: DbAdapter) {
   if (await getSetting(db, ROLE_INDEX_KEY) === '1') return
@@ -570,6 +576,9 @@ async function ensureRoleAssignmentIndexes(db: DbAdapter) {
 async function ensureSeed(db: DbAdapter) {
   _seeding = true
   try {
+  // 教师归属列（records.target_teacher_user_id / source_record_id）迁移：即便库已 seed 完成，
+  // 已有历史库也需要补列，故放在 seeded 短路之前，单独用标记控制。
+  await ensureTeacherTargetColumns(db)
   // 快速短路：数据库已初始化/迁移完成（settings 标记存在）时，直接返回，
   // 不再执行任何 DDL 或初始化查询。这使每次冷启动的开销降到「一次 settings 查询」以内，
   // 避免并发冷启动时重复 DDL 持锁 / 大量初始查询导致的 500/503（Worker CPU 超限、行锁竞争）。
@@ -665,6 +674,37 @@ async function ensureSeed(db: DbAdapter) {
  * - users.role / user_roles.role 的 CHECK 约束放开到包含 deputy_head_teacher
  * 兼容 SQLite 与 Postgres。
  */
+/**
+ * 教师归属兼容迁移（幂等）：
+ * - records 表新增 target_teacher_user_id 列（该记录归属的教师；空=班级记录）
+ * - records 表新增 source_record_id 列（教师记录指向其来源班级记录，用于撤销连带）
+ * - 建索引以便按教师聚合与按来源查找
+ * 兼容 SQLite 与 Postgres。用 settings 标记避免每次冷启动重复 DDL。
+ */
+async function ensureTeacherTargetColumns(db: DbAdapter) {
+  if (await getSetting(db, TEACHER_TARGET_KEY) === '1') return
+  try {
+    if (db.mode === 'postgres') {
+      await db.exec('ALTER TABLE records ADD COLUMN IF NOT EXISTS target_teacher_user_id INTEGER')
+      await db.exec('ALTER TABLE records ADD COLUMN IF NOT EXISTS source_record_id INTEGER')
+    } else {
+      const cols = await db.prepare('PRAGMA table_info(records)').all() as any[]
+      const has = (name: string) => (cols || []).some((c: any) => c.name === name)
+      if (!has('target_teacher_user_id')) {
+        await db.exec('ALTER TABLE records ADD COLUMN target_teacher_user_id INTEGER')
+      }
+      if (!has('source_record_id')) {
+        await db.exec('ALTER TABLE records ADD COLUMN source_record_id INTEGER')
+      }
+    }
+    await db.exec('CREATE INDEX IF NOT EXISTS idx_records_teacher ON records(target_teacher_user_id)')
+    await db.exec('CREATE INDEX IF NOT EXISTS idx_records_source ON records(source_record_id)')
+    await setSetting(db, TEACHER_TARGET_KEY, '1')
+  } catch {
+    // 瞬时失败忽略：DDL 幂等，下次冷启动重试；不阻断本次请求。
+  }
+}
+
 async function ensureDeputySupport(db: DbAdapter) {
   if (db.mode === 'postgres') {
     await db.exec('ALTER TABLE classes ADD COLUMN IF NOT EXISTS deputy_head_teacher_user_id INTEGER')

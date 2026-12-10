@@ -978,3 +978,340 @@ describe('E2E: 删除用户账号（教师 / 文明礼仪监督员通用）', ()
       .rejects.toMatchObject({ statusCode: 403 })
   })
 })
+
+describe('E2E: 年级主任加减分落到班级正副班主任头上', () => {
+  // 说明：全新 e2e 临时库里 seed 的班级未绑定正副班，故本组用例统一用 admin 建一个
+  // 明确的「正班 + 副班」班级，再让年级主任对它加减分，避免依赖演示账号数据。
+  const sumTarget = (recs: any[], teacherId: number) =>
+    recs.filter((r) => r.target_teacher_user_id === teacherId).reduce((s, r) => s + r.score, 0)
+
+  // 建一个「正班 + 副班」班级：先建班 → 建两位班主任（须绑定该班）→ PUT 班级回填正副班主任。
+  async function makeStaffedClass(adminT: string, suffix: string): Promise<{ classId: number; headId: number; deputyId: number; gradeId: number }> {
+    const grades: any[] = await $fetch('/api/admin/grades', auth(adminT))
+    const grade = grades[0] // 一年级
+    const cls: any = await $fetch('/api/admin/classes', {
+      method: 'POST', ...auth(adminT),
+      body: { name: `E2E教师班${suffix}`, grade_id: grade.id, head_teacher_user_id: null, deputy_head_teacher_user_id: null },
+    })
+    const head: any = await $fetch('/api/admin/users', {
+      method: 'POST', ...auth(adminT),
+      body: { account: `e2eth${suffix}`, name: `正班${suffix}`, password: 'pw123', role: 'head_teacher', class_id: cls.id },
+    })
+    const deputy: any = await $fetch('/api/admin/users', {
+      method: 'POST', ...auth(adminT),
+      body: { account: `e2edp${suffix}`, name: `副班${suffix}`, password: 'pw123', role: 'deputy_head_teacher', class_id: cls.id },
+    })
+    await $fetch(`/api/admin/classes/${cls.id}`, {
+      method: 'PUT', ...auth(adminT),
+      body: { name: `E2E教师班${suffix}`, grade_id: grade.id, head_teacher_user_id: head.id, deputy_head_teacher_user_id: deputy.id },
+    })
+    return { classId: cls.id, headId: head.id, deputyId: deputy.id, gradeId: grade.id }
+  }
+
+  // 找到该年级主任账号（seed 保证存在一年级主任 g1）
+  const gradeDirector = () => login('g1', '123456')
+
+  it('年级主任单条扣分：正、副班各落一条记录，班级合计不重复累加', async () => {
+    const adminT = await login('admin', 'admin123')
+    const gdT = await gradeDirector()
+    const { classId, headId, deputyId } = await makeStaffedClass(adminT, 'a')
+
+    const recsBefore: any[] = await $fetch('/api/records?limit=10000', auth(adminT))
+    const classBefore = recsBefore.filter((r) => r.class_id === classId).reduce((s, r) => s + r.score, 0)
+
+    const r: any = await $fetch('/api/records', {
+      method: 'POST',
+      body: { class_id: classId, type: 'subtract', score: 2, reason: '年级主任扣分-正副班' },
+      ...auth(gdT),
+    })
+    expect(r.id).toBeTruthy()
+    expect(Array.isArray(r.teacher_record_ids)).toBe(true)
+    expect(r.teacher_record_ids.length).toBe(2) // 正副班各一条
+
+    const recsAfter: any[] = await $fetch('/api/records?limit=10000', auth(adminT))
+    // 班级合计只计入班级记录（target_teacher_user_id 为空）一次，不因拆成教师记录而翻倍
+    const classAfter = recsAfter
+      .filter((r) => r.class_id === classId && !r.target_teacher_user_id)
+      .reduce((s, r) => s + r.score, 0)
+    expect(classAfter).toBe(classBefore - 2)
+    // 正、副班各增加 2 分负数
+    expect(sumTarget(recsAfter, headId)).toBe(-2)
+    expect(sumTarget(recsAfter, deputyId)).toBe(-2)
+  })
+
+  it('年级主任加分：正副班各 +分值', async () => {
+    const adminT = await login('admin', 'admin123')
+    const gdT = await gradeDirector()
+    const { classId, headId, deputyId } = await makeStaffedClass(adminT, 'b')
+    await $fetch('/api/records', {
+      method: 'POST',
+      body: { class_id: classId, type: 'add', score: 1, reason: '年级主任加分' },
+      ...auth(gdT),
+    })
+    const after: any[] = await $fetch('/api/records?limit=10000', auth(adminT))
+    expect(sumTarget(after, headId)).toBe(1)
+    expect(sumTarget(after, deputyId)).toBe(1)
+  })
+
+  it('只有正班无副班：只给正班落一条', async () => {
+    const adminT = await login('admin', 'admin123')
+    const gdT = await gradeDirector()
+    const grades: any[] = await $fetch('/api/admin/grades', auth(adminT))
+    const cls: any = await $fetch('/api/admin/classes', {
+      method: 'POST', ...auth(adminT),
+      body: { name: 'E2E单班主任班', grade_id: grades[0].id, head_teacher_user_id: null, deputy_head_teacher_user_id: null },
+    })
+    const head: any = await $fetch('/api/admin/users', {
+      method: 'POST', ...auth(adminT),
+      body: { account: 'e2ethonly', name: '只有正班', password: 'pw123', role: 'head_teacher', class_id: cls.id },
+    })
+    await $fetch(`/api/admin/classes/${cls.id}`, {
+      method: 'PUT', ...auth(adminT),
+      body: { name: 'E2E单班主任班', grade_id: grades[0].id, head_teacher_user_id: head.id, deputy_head_teacher_user_id: null },
+    })
+    const r: any = await $fetch('/api/records', {
+      method: 'POST',
+      body: { class_id: cls.id, type: 'subtract', score: 1, reason: '单班主任班' },
+      ...auth(gdT),
+    })
+    expect(r.teacher_record_ids.length).toBe(1)
+    const after: any[] = await $fetch('/api/records?limit=10000', auth(adminT))
+    expect(sumTarget(after, head.id)).toBe(-1)
+  })
+
+  it('批量（整年级逐班）：每班正副班各落一条', async () => {
+    const adminT = await login('admin', 'admin123')
+    const gdT = await gradeDirector()
+    const { classId, headId, deputyId } = await makeStaffedClass(adminT, 'c')
+    const r: any = await $fetch('/api/records/batch', {
+      method: 'POST', ...auth(gdT),
+      body: {
+        grade_id: (await $fetch('/api/admin/grades', auth(adminT)) as any)[0].id,
+        entries: [
+          { class_id: classId, type: 'subtract', score: 1, reason: '整年级-教师班' },
+        ],
+      },
+    })
+    expect(r.count).toBe(1) // 一条班级记录
+    expect(r.teacher_count).toBe(2) // 正副班各一条
+    const after: any[] = await $fetch('/api/records?limit=10000', auth(adminT))
+    expect(sumTarget(after, headId)).toBe(-1) // 正班
+    expect(sumTarget(after, deputyId)).toBe(-1) // 副班
+  })
+
+  it('统计：班级排名不因教师记录翻倍；teacher_rows 反映正副班名下加减分', async () => {
+    const adminT = await login('admin', 'admin123')
+    const gdT = await gradeDirector()
+    const { classId, headId } = await makeStaffedClass(adminT, 'f')
+    const from = '2026-01-01'
+    const to = '2026-12-31'
+    // 年级主任给该班扣 3 分
+    await $fetch('/api/records', {
+      method: 'POST',
+      body: { class_id: classId, type: 'subtract', score: 3, reason: '统计验证', date: '2026-12-10' },
+      ...auth(gdT),
+    })
+    const stats: any = await $fetch(`/api/stats/summary?from=${from}&to=${to}`, auth(adminT))
+    // 班级行：净分 = -3（只计班级记录，不因拆教师记录变 -9）
+    const row = (stats.rows || []).find((r: any) => r.class_id === classId)
+    expect(row).toBeTruthy()
+    expect(row.net_score).toBe(-3)
+    // 教师视角：正班名下 -3
+    const tRow = (stats.teacher_rows || []).find((t: any) => t.teacher_id === headId)
+    expect(tRow).toBeTruthy()
+    expect(tRow.net_score).toBe(-3)
+  })
+
+  it('学生监督员加减分：仍只记班级，不落教师归属', async () => {
+    const adminT = await login('admin', 'admin123')
+    const stuT = await login('s1001', '123456')
+    const { classId, headId } = await makeStaffedClass(adminT, 'd')
+    // 监督员只能录入其被授权年级的班级；一年级 class_id 属于一年级，s1001 被授权一年级
+    const r: any = await $fetch('/api/records', {
+      method: 'POST',
+      body: { class_id: classId, type: 'subtract', score: 1, reason: '监督员检查' },
+      ...auth(stuT),
+    })
+    expect(r.teacher_record_ids).toEqual([])
+    const after: any[] = await $fetch('/api/records?limit=10000', auth(adminT))
+    expect(sumTarget(after, headId)).toBe(0) // 不增加
+  })
+
+  it('撤销年级主任记录：连带撤销其正副班记录', async () => {
+    const adminT = await login('admin', 'admin123')
+    const gdT = await gradeDirector()
+    const { classId, headId, deputyId } = await makeStaffedClass(adminT, 'e')
+    const r: any = await $fetch('/api/records', {
+      method: 'POST',
+      body: { class_id: classId, type: 'subtract', score: 1, reason: '待撤销' },
+      ...auth(gdT),
+    })
+    const before: any[] = await $fetch('/api/records?limit=10000', auth(adminT))
+    expect(sumTarget(before, headId)).toBe(-1)
+    expect(sumTarget(before, deputyId)).toBe(-1)
+    await $fetch(`/api/records/${r.id}/void`, { method: 'POST', ...auth(adminT) })
+    const after: any[] = await $fetch('/api/records?limit=10000', auth(adminT))
+    // 撤销班级记录后，正副班的两条教师记录也应被连带作废
+    expect(sumTarget(after, headId)).toBe(0)
+    expect(sumTarget(after, deputyId)).toBe(0)
+  })
+})
+
+describe('E2E: 正副班直接加减分 + 记录/统计的教师视角', () => {
+  // 复用：建一个正、副班齐全的班级
+  async function makeStaffedClass2(adminT: string, suffix: string) {
+    const grades: any[] = await $fetch('/api/admin/grades', auth(adminT))
+    const grade = grades[0]
+    const cls: any = await $fetch('/api/admin/classes', {
+      method: 'POST', ...auth(adminT),
+      body: { name: `E2E教师班2-${suffix}`, grade_id: grade.id, head_teacher_user_id: null, deputy_head_teacher_user_id: null },
+    })
+    const head: any = await $fetch('/api/admin/users', {
+      method: 'POST', ...auth(adminT),
+      body: { account: `e2eth2${suffix}`, name: `正班2${suffix}`, password: 'pw123', role: 'head_teacher', class_id: cls.id },
+    })
+    const deputy: any = await $fetch('/api/admin/users', {
+      method: 'POST', ...auth(adminT),
+      body: { account: `e2edp2${suffix}`, name: `副班2${suffix}`, password: 'pw123', role: 'deputy_head_teacher', class_id: cls.id },
+    })
+    await $fetch(`/api/admin/classes/${cls.id}`, {
+      method: 'PUT', ...auth(adminT),
+      body: { name: `E2E教师班2-${suffix}`, grade_id: grade.id, head_teacher_user_id: head.id, deputy_head_teacher_user_id: deputy.id },
+    })
+    return { classId: cls.id, headId: head.id, deputyId: deputy.id, gradeId: grade.id, gradeName: grade.name }
+  }
+
+  it('年级主任给某班的正班主任单独加分：只落一条教师记录，不入班级分', async () => {
+    const adminT = await login('admin', 'admin123')
+    const gdT = await login('g1', '123456')
+    const { classId, headId } = await makeStaffedClass2(adminT, 'a')
+    const r: any = await $fetch('/api/records/teacher', {
+      method: 'POST', ...auth(gdT),
+      body: { class_id: classId, target_teacher_user_id: headId, type: 'add', score: 2, reason: '正班专项加分' },
+    })
+    expect(r.id).toBeTruthy()
+    const all: any[] = await $fetch('/api/records?limit=10000', auth(adminT))
+    const rec = all.find((x) => x.id === r.id)
+    expect(rec.target_teacher_user_id).toBe(headId)
+    expect(rec.score).toBe(2)
+    // 班级记录不受影响：该班无 target 为空的记录新增
+    const classRecs = all.filter((x) => x.class_id === classId && !x.target_teacher_user_id)
+    expect(classRecs.length).toBe(0)
+  })
+
+  it('年级主任给副班主任扣分：可以，且只能操作本年级班级', async () => {
+    const adminT = await login('admin', 'admin123')
+    const gdT = await login('g1', '123456')
+    const { classId, deputyId } = await makeStaffedClass2(adminT, 'b')
+    const r: any = await $fetch('/api/records/teacher', {
+      method: 'POST', ...auth(gdT),
+      body: { class_id: classId, target_teacher_user_id: deputyId, type: 'subtract', score: 1, reason: '副班扣分' },
+    })
+    expect(r.id).toBeTruthy()
+  })
+
+  it('目标教师不属于该班 400', async () => {
+    const adminT = await login('admin', 'admin123')
+    const gdT = await login('g1', '123456')
+    const { classId } = await makeStaffedClass2(adminT, 'c')
+    const other: any = await $fetch('/api/admin/users', {
+      method: 'POST', ...auth(adminT),
+      body: { account: 'e2eotherteacher', name: '别的老师', password: 'pw123', role: 'head_teacher', class_id: 1 },
+    })
+    await expect($fetch('/api/records/teacher', {
+      method: 'POST', ...auth(gdT),
+      body: { class_id: classId, target_teacher_user_id: other.id, type: 'add', score: 1 },
+    })).rejects.toMatchObject({ statusCode: 400 })
+  })
+
+  it('班主任无权限给正副班加减分 403', async () => {
+    const adminT = await login('admin', 'admin123')
+    const { classId, headId } = await makeStaffedClass2(adminT, 'd')
+    const htT = await login('e2eth2d', 'pw123')
+    // 该班主任给自己的班主扣分也不允许（白名单仅年级主任/德育主任）
+    await expect($fetch('/api/records/teacher', {
+      method: 'POST', ...auth(htT),
+      body: { class_id: classId, target_teacher_user_id: headId, type: 'add', score: 1 },
+    })).rejects.toMatchObject({ statusCode: 403 })
+  })
+
+  it('记录查询：target=teacher 只返回教师记录，并带 target_teacher_name', async () => {
+    const adminT = await login('admin', 'admin123')
+    const gdT = await login('g1', '123456')
+    const { classId, headId } = await makeStaffedClass2(adminT, 'e')
+    await $fetch('/api/records/teacher', {
+      method: 'POST', ...auth(gdT),
+      body: { class_id: classId, target_teacher_user_id: headId, type: 'add', score: 3, reason: '教师视角' },
+    })
+    const teacherRecs: any[] = await $fetch('/api/records?target=teacher&limit=10000', auth(adminT))
+    expect(teacherRecs.every((r) => r.target_teacher_user_id)).toBe(true)
+    const mine = teacherRecs.find((r) => r.class_id === classId)
+    expect(mine.target_teacher_name).toBeTruthy()
+    // class 视角不含教师记录
+    const classRecs: any[] = await $fetch('/api/records?target=class&limit=10000', auth(adminT))
+    expect(classRecs.every((r) => !r.target_teacher_user_id)).toBe(true)
+  })
+
+  it('记录查询：按 target_teacher_user_id 精确筛选某位老师', async () => {
+    const adminT = await login('admin', 'admin123')
+    const gdT = await login('g1', '123456')
+    const { classId, headId } = await makeStaffedClass2(adminT, 'f')
+    await $fetch('/api/records/teacher', {
+      method: 'POST', ...auth(gdT),
+      body: { class_id: classId, target_teacher_user_id: headId, type: 'add', score: 1 },
+    })
+    const recs: any[] = await $fetch(`/api/records?target_teacher_user_id=${headId}&limit=10000`, auth(adminT))
+    expect(recs.length).toBeGreaterThan(0)
+    expect(recs.every((r) => r.target_teacher_user_id === headId)).toBe(true)
+  })
+})
+
+describe('E2E: 统计 teacher_rows 按「班级号+正班先副班」排序', () => {
+  it('同一班级正班排在副班前；班级按 id 升序', async () => {
+    const adminT = await login('admin', 'admin123')
+    const gdT = await login('g1', '123456')
+    // 建两个班，各自正副班，给正副班各打分，确保 teacher_rows 非空
+    async function makeClass(suffix: string) {
+      const grades: any[] = await $fetch('/api/admin/grades', auth(adminT))
+      const cls: any = await $fetch('/api/admin/classes', {
+        method: 'POST', ...auth(adminT),
+        body: { name: `E2E排序班${suffix}`, grade_id: grades[0].id, head_teacher_user_id: null, deputy_head_teacher_user_id: null },
+      })
+      const head: any = await $fetch('/api/admin/users', {
+        method: 'POST', ...auth(adminT),
+        body: { account: `e2eordh${suffix}`, name: `排正${suffix}`, password: 'pw123', role: 'head_teacher', class_id: cls.id },
+      })
+      const dep: any = await $fetch('/api/admin/users', {
+        method: 'POST', ...auth(adminT),
+        body: { account: `e2eordd${suffix}`, name: `排副${suffix}`, password: 'pw123', role: 'deputy_head_teacher', class_id: cls.id },
+      })
+      await $fetch(`/api/admin/classes/${cls.id}`, {
+        method: 'PUT', ...auth(adminT),
+        body: { name: `E2E排序班${suffix}`, grade_id: grades[0].id, head_teacher_user_id: head.id, deputy_head_teacher_user_id: dep.id },
+      })
+      for (const tid of [head.id, dep.id]) {
+        await $fetch('/api/records/teacher', {
+          method: 'POST', ...auth(gdT),
+          body: { class_id: cls.id, target_teacher_user_id: tid, type: 'subtract', score: 1, date: '2026-12-10' },
+        })
+      }
+      return { cls, head, dep }
+    }
+    const a = await makeClass('a')
+    const b = await makeClass('b')
+    const stats: any = await $fetch('/api/stats/summary?from=2026-12-01&to=2026-12-31', auth(adminT))
+    const rows = (stats.teacher_rows || []).filter((r: any) => r.class_id === a.cls.id || r.class_id === b.cls.id)
+    // 先出现的班级 id 更小
+    const firstA = rows.findIndex((r: any) => r.class_id === a.cls.id)
+    const firstB = rows.findIndex((r: any) => r.class_id === b.cls.id)
+    expect(firstA).toBeGreaterThanOrEqual(0)
+    expect(firstB).toBeGreaterThanOrEqual(0)
+    if (a.cls.id < b.cls.id) expect(firstA).toBeLessThan(firstB)
+    // 同班内：正班在副班前
+    const clsRows = rows.filter((r: any) => r.class_id === a.cls.id)
+    expect(clsRows[0].role_order).toBe(0) // 正班
+    expect(clsRows[1].role_order).toBe(1) // 副班
+    expect(clsRows[0].teacher_id).toBe(a.head.id)
+    expect(clsRows[1].teacher_id).toBe(a.dep.id)
+  })
+})

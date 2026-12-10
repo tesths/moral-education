@@ -36,6 +36,27 @@
         <UButton icon="i-lucide-search" :loading="loading" data-testid="search-btn" @click="search">查询</UButton>
       </div>
 
+      <!-- 分析对象：班级 / 正副班教师 两种视角 -->
+      <div class="mt-3 flex flex-wrap items-center gap-2">
+        <span class="text-sm text-muted mr-1">分析对象：</span>
+        <UButton
+          :variant="targetMode === 'class' ? 'solid' : 'soft'"
+          :color="targetMode === 'class' ? 'primary' : 'neutral'"
+          size="sm"
+          icon="i-lucide-school"
+          data-testid="target-class"
+          @click="targetMode = 'class'"
+        >班级</UButton>
+        <UButton
+          :variant="targetMode === 'teacher' ? 'solid' : 'soft'"
+          :color="targetMode === 'teacher' ? 'primary' : 'neutral'"
+          size="sm"
+          icon="i-lucide-user-check"
+          data-testid="target-teacher"
+          @click="targetMode = 'teacher'"
+        >正副班教师</UButton>
+      </div>
+
       <div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
         <div class="flex flex-wrap items-center gap-2 text-sm text-muted" data-testid="record-summary">
           <UBadge color="neutral" variant="subtle">共 {{ records.length }} 条</UBadge>
@@ -46,6 +67,13 @@
       <p v-if="msg" class="mt-2 text-sm" :class="msgOk ? 'text-success' : 'text-error'">{{ msg }}</p>
 
       <UTable :data="records" :columns="columns" :empty-state="{ label: '暂无记录' }" class="mt-3">
+        <template #target_teacher-cell="{ row }">
+          <span v-if="row.original.target_teacher_name">
+            {{ row.original.target_teacher_name }}
+            <span class="text-muted">（{{ row.original.target_teacher_role === 'deputy_head_teacher' ? '副班' : '正班' }}）</span>
+          </span>
+          <span v-else class="text-muted">—</span>
+        </template>
         <template #type-cell="{ row }">
           <UBadge :color="row.original.type === 'add' ? 'success' : 'error'" variant="subtle">
             {{ row.original.type === 'add' ? '加分' : '扣分' }}
@@ -121,6 +149,7 @@ const quickRanges: { key: 'today' | 'week'; label: string }[] = [
 const gradeFilter = ref<string | number>('all')
 const classFilter = ref<string | number>('all')
 const typeFilter = ref<string>('all')
+const targetMode = ref<'class' | 'teacher'>('class')
 const records = ref<any[]>([])
 const loading = ref(false)
 const voidingId = ref<number | null>(null)
@@ -139,6 +168,10 @@ const hideRecorder = computed(() => {
 const columns = computed(() => [
   { accessorKey: 'created_at', header: '时间', size: 160 },
   { accessorKey: 'class_name', header: '班级', size: 90 },
+  // 正副班教师视角额外展示「归属教师」
+  ...(targetMode.value === 'teacher'
+    ? [{ accessorKey: 'target_teacher', header: '教师（正/副班）', size: 160 }]
+    : []),
   { accessorKey: 'type', header: '类型', size: 80 },
   { accessorKey: 'rule_name', header: '项目', size: 100 },
   {
@@ -217,12 +250,17 @@ async function search() {
     if (gradeFilter.value && gradeFilter.value !== 'all') p.set('grade_id', String(gradeFilter.value))
     if (classFilter.value && classFilter.value !== 'all') p.set('class_id', String(classFilter.value))
     if (typeFilter.value && typeFilter.value !== 'all') p.set('type', String(typeFilter.value))
+    // 分析对象：班级记录 / 正副班教师记录
+    p.set('target', targetMode.value)
     p.set('limit', String(visibleLimit.value))
     records.value = await api<any[]>(`/api/records?${p.toString()}`)
   } finally {
     loading.value = false
   }
 }
+
+// 切换分析对象后自动重新查询
+watch(targetMode, () => { void search() })
 
 /** 逐页加载更早的记录，保证历史录入也能被撤销 */
 function loadMore() {

@@ -51,7 +51,7 @@ describe('Neon HTTP transaction adapter', () => {
       { text: 'SELECT ? AS value', params: [7] },
     ])
 
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock).toHaveBeenCalledTimes(4)
     expect(requests.at(-1)?.body.queries).toHaveLength(2)
     expect(results[1].rows).toEqual([{ value: 7 }])
   })
