@@ -67,6 +67,49 @@
       <p v-if="msg" class="mt-2 text-sm" :class="msgOk ? 'text-success' : 'text-error'">{{ msg }}</p>
 
       <UTable :data="records" :columns="columns" :empty-state="{ label: '暂无记录' }" class="mt-3">
+        <template #created_at-cell="{ row }">
+          <!-- 管理员可就地修改记录日期（纠正监督员填错的日期）；保留原时分秒 -->
+          <div v-if="isAdmin" class="flex items-center gap-1">
+            <UInput
+              v-if="editingDateId === row.original.id"
+              v-model="editingDateValue"
+              type="date"
+              size="xs"
+              class="w-36"
+              :data-testid="`date-input-${row.original.id}`"
+            />
+            <template v-else>
+              <span>{{ row.original.created_at }}</span>
+              <UButton
+                icon="i-lucide-pencil"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                :data-testid="`edit-date-${row.original.id}`"
+                @click="startEditDate(row.original)"
+              />
+            </template>
+            <template v-if="editingDateId === row.original.id">
+              <UButton
+                icon="i-lucide-check"
+                size="xs"
+                color="primary"
+                variant="soft"
+                :loading="savingDateId === row.original.id"
+                :data-testid="`save-date-${row.original.id}`"
+                @click="saveDate(row.original)"
+              />
+              <UButton
+                icon="i-lucide-x"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                @click="cancelEditDate"
+              />
+            </template>
+          </div>
+          <span v-else>{{ row.original.created_at }}</span>
+        </template>
         <template #target_teacher-cell="{ row }">
           <span v-if="row.original.target_teacher_name">
             {{ row.original.target_teacher_name }}
@@ -154,6 +197,9 @@ const records = ref<any[]>([])
 const loading = ref(false)
 const voidingId = ref<number | null>(null)
 const visibleLimit = ref(500)
+const editingDateId = ref<number | null>(null)
+const editingDateValue = ref('')
+const savingDateId = ref<number | null>(null)
 const msg = ref('')
 const msgOk = ref(false)
 const grades = ref<any[]>([])
@@ -266,6 +312,53 @@ watch(targetMode, () => { void search() })
 function loadMore() {
   visibleLimit.value += 500
   void search()
+}
+
+/** 仅管理员可就地修改记录日期 */
+const isAdmin = computed(() => user.value?.role === 'admin')
+
+/** 从 'YYYY-MM-DD HH:mm:ss' 取日期部分 */
+function datePart(s: string): string {
+  return (s || '').slice(0, 10)
+}
+
+/** 开始编辑某条记录的日期 */
+function startEditDate(row: any) {
+  editingDateId.value = row.id
+  editingDateValue.value = datePart(row.created_at)
+}
+
+function cancelEditDate() {
+  editingDateId.value = null
+  editingDateValue.value = ''
+}
+
+/** 保存日期修改：调用后端改写 created_at（保留原时分秒并同步同源记录），随后刷新列表 */
+async function saveDate(row: any) {
+  if (savingDateId.value !== null) return
+  if (!editingDateValue.value) {
+    msg.value = '请选择日期'
+    msgOk.value = false
+    return
+  }
+  if (editingDateValue.value === datePart(row.created_at)) {
+    cancelEditDate()
+    return
+  }
+  msg.value = ''
+  savingDateId.value = row.id
+  try {
+    await api(`/api/records/${row.id}/date`, { method: 'POST', body: { date: editingDateValue.value } })
+    msg.value = '✓ 已修改记录日期'
+    msgOk.value = true
+    cancelEditDate()
+    await search()
+  } catch (e: any) {
+    msg.value = e.message || '修改日期失败'
+    msgOk.value = false
+  } finally {
+    savingDateId.value = null
+  }
 }
 
 /** 记录查询页的撤销/作废入口：自己录的可以撤，管理员可作废任意记录 */

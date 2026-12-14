@@ -490,6 +490,30 @@ describe('E2E: 评分录入与统计', () => {
     expect(after.find((r: any) => r.id === id)).toBeUndefined()
   })
 
+  it('管理员可修改记录日期（保留时分秒），非管理员 403，未来日期 400', async () => {
+    const adminT = await login('admin', 'admin123')
+    const stuT = await login('s1001', '123456')
+    const created: any = await $fetch('/api/records', { method: 'POST', body: { class_id: 1, type: 'subtract', score: 1, reason: 'e2e改日期' }, ...auth(stuT) })
+    const before: any[] = await $fetch('/api/records', auth(adminT))
+    const beforeRow = before.find((r: any) => r.id === created.id)!
+    const beforeTime = beforeRow.created_at.slice(11) // HH:mm:ss
+
+    // 非管理员不能改
+    await expect($fetch(`/api/records/${created.id}/date`, { method: 'POST', body: { date: '2026-01-05' }, ...auth(stuT) }))
+      .rejects.toMatchObject({ statusCode: 403 })
+
+    // 未来日期被拒
+    await expect($fetch(`/api/records/${created.id}/date`, { method: 'POST', body: { date: '2999-01-01' }, ...auth(adminT) }))
+      .rejects.toMatchObject({ statusCode: 400 })
+
+    // 正常改到过去日期：日期部分替换，时分秒保留
+    await $fetch(`/api/records/${created.id}/date`, { method: 'POST', body: { date: '2026-01-05' }, ...auth(adminT) })
+    const afterList: any[] = await $fetch('/api/records?from=2026-01-05&to=2026-01-05', auth(adminT))
+    const afterRow = afterList.find((r: any) => r.id === created.id)!
+    expect(afterRow.created_at.slice(0, 10)).toBe('2026-01-05')
+    expect(afterRow.created_at.slice(11)).toBe(beforeTime)
+  })
+
   it('录入人可撤销本人任意记录，不能撤销他人记录；管理员可作废他人记录', async () => {
     const stuT = await login('s1001', '123456')
     const gdT = await login('g1', '123456')
