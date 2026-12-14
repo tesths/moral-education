@@ -583,25 +583,49 @@ describe('E2E: 评分录入与统计', () => {
     expect(ordered).toBe(true)
   })
 
-  it('sort=time_asc 时记录按时间从远到近（旧→新）排列', async () => {
+  it('sort=time_asc 时记录按时间从远到近（旧→新），同一时间再按一年级→六年级排序', async () => {
     const adminT = await login('admin', 'admin123')
-    // 造两条不同日期的记录，验证时间升序（旧→新）
     const stuT = await login('s1001', '123456')
+    // 同一班级造两条不同日期的记录，验证时间升序（旧→新）
     const older: any = await $fetch('/api/records', { method: 'POST', body: { class_id: 1, type: 'add', score: 1, reason: 'e2e时间排序旧' }, ...auth(stuT) })
     const newer: any = await $fetch('/api/records', { method: 'POST', body: { class_id: 1, type: 'add', score: 1, reason: 'e2e时间排序新' }, ...auth(stuT) })
     await $fetch(`/api/records/${older.id}/date`, { method: 'POST', body: { date: '2026-01-01' }, ...auth(adminT) })
     await $fetch(`/api/records/${newer.id}/date`, { method: 'POST', body: { date: '2026-02-01' }, ...auth(adminT) })
+    // 再在另一个年级的班级造一条与 older 同一天的记录，验证同时间按年级升序
+    // 用德育主任录入（可录任意班级），避免监督员受授权年级限制
+    const moralT = await login('moral', '123456')
+    const classes: any[] = await $fetch('/api/admin/classes', auth(adminT))
+    const class4 = classes.find((c) => c.grade_id !== classes.find((x) => x.id === 1)!.grade_id)
+    const other: any = class4
+      ? await $fetch('/api/records', { method: 'POST', body: { class_id: class4.id, type: 'add', score: 1, reason: 'e2e时间排序同时间其他年级' }, ...auth(moralT) })
+      : null
+    if (other) await $fetch(`/api/records/${other.id}/date`, { method: 'POST', body: { date: '2026-01-01' }, ...auth(adminT) })
 
     const asc: any[] = await $fetch('/api/records?sort=time_asc&limit=10000', auth(adminT))
-    // 整体 created_at 单调不减（允许相等；id 为次级升序）
-    const monotonic = asc.every((r, i) => i === 0
-      || asc[i - 1].created_at < r.created_at
-      || (asc[i - 1].created_at === r.created_at && asc[i - 1].id <= r.id))
-    expect(monotonic).toBe(true)
+    const classMeta = new Map(classes.map((c) => [c.id, c]))
+    // 主序：created_at 单调不减；次序：同时间按 grade_id 升序，再按 class_id 升序
+    const ordered = asc.every((r, i) => {
+      if (i === 0) return true
+      const prev = asc[i - 1]
+      if (prev.created_at < r.created_at) return true
+      if (prev.created_at > r.created_at) return false
+      const pg = classMeta.get(prev.class_id)?.grade_id ?? 0
+      const cg = classMeta.get(r.class_id)?.grade_id ?? 0
+      if (pg !== cg) return pg < cg
+      return prev.class_id <= r.class_id
+    })
+    expect(ordered).toBe(true)
     // 明确验证：2026-01-01 的那条排在 2026-02-01 之前
     const io = asc.findIndex((r) => r.id === older.id)
     const inew = asc.findIndex((r) => r.id === newer.id)
     expect(io).toBeLessThan(inew)
+    // 同一天（2026-01-01）不同年级：低年级（older 所在一年级）应排在更高年级（other）之前
+    if (other) {
+      const iOther = asc.findIndex((r) => r.id === other.id)
+      expect(asc[io].created_at.slice(0, 10)).toBe('2026-01-01')
+      expect(asc[iOther].created_at.slice(0, 10)).toBe('2026-01-01')
+      expect(io).toBeLessThan(iOther)
+    }
   })
 
   it('sort=time_asc 与班级/类型筛选叠加仍按时间升序，且分页结果连续不重复', async () => {

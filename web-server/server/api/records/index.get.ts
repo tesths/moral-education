@@ -50,10 +50,10 @@ export default defineEventHandler(async (event) => {
 
   // 排序方式：
   // - 默认（不传 / sort=class）：按年级→班级升序，同班内按时间倒序（保持原有大量调用方与翻页口径不变）
-  // - sort=time_asc：按时间从远到近（旧→新）排列，供「记录查询」页在可改日期后按时间线查看
+  // - sort=time_asc：先按时间从远到近（旧→新）排序；同一时间再按年级（一年级→六年级）→班级升序
   const sortMode = q.sort === 'time_asc' ? 'time_asc' : 'class'
   const orderBy = sortMode === 'time_asc'
-    ? 'r.created_at ASC, r.id ASC'
+    ? 'r.created_at ASC, c.grade_id ASC, c.id ASC, r.id ASC'
     : 'c.grade_id, c.id, r.created_at DESC, r.id DESC'
 
   const rows = await db.prepare(`
