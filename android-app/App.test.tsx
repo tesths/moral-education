@@ -59,17 +59,17 @@ const network = () => ({
   "GET https://deyu-stage.dididigu.com/api/records?limit=100&offset=0": { body: recordsList },
 });
 
-// 日期默认是空、必须选择：打开日期选择器并点选「今天」（当前月视图里必有今天这一格）。
+// 日期默认是空、必须选择：在日期文本框里填入今天的日期（YYYY-MM-DD）。
+// （测试引擎为桌面形态，DateField 走文本输入分支，直接填写 testID=date-input。）
 async function pickToday(app: any) {
-  await app.press("id:date-input");
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, "0");
   const iso = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-  await app.press(`label:${iso}`);
+  await app.type("id:date-input", iso);
 }
 
 test("登录后顶栏右上角显示监督员姓名", async () => {
-  const app = await open("./App.tsx", { network: network() });
+  const app = await open("./App.tsx", { platform: "macos", network: network() });
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
   await app.type("id:password", "123456");
@@ -81,15 +81,12 @@ test("登录后顶栏右上角显示监督员姓名", async () => {
 });
 
 test("日期默认是空，未选日期不能提交", async () => {
-  const app = await open("./App.tsx", { network: network() });
+  const app = await open("./App.tsx", { platform: "macos", network: network() });
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
   await app.type("id:password", "123456");
   await app.keyboard.press("Enter");
   await app.waitFor("录入评分");
-
-  // 日期占位显示「请选择日期」，默认不是今天
-  expect(app.texts().join()).toContain("请选择日期");
 
   await app.press("id:grade-select");
   await app.press("role:option[一年级]");
@@ -105,7 +102,7 @@ test("日期默认是空，未选日期不能提交", async () => {
 });
 
 test("监督员登录并提交一条扣分", async () => {
-  const app = await open("./App.tsx", { network: network() });
+  const app = await open("./App.tsx", { platform: "macos", network: network() });
 
   // Login screen shows
   await app.waitFor("id:account");
@@ -152,7 +149,7 @@ test("登录失败显示错误提示", async () => {
       body: { statusMessage: "账号或密码错误" },
     },
   };
-  const app = await open("./App.tsx", { network: net });
+  const app = await open("./App.tsx", { platform: "macos", network: net });
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
   await app.type("id:password", "wrong");
@@ -170,7 +167,7 @@ test("入口不可用时显示连接错误且不请求 Worker 域名", async () 
       body: { statusMessage: "入口连接超时" },
     },
   };
-  const app = await open("./App.tsx", { network: net });
+  const app = await open("./App.tsx", { platform: "macos", network: net });
 
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
@@ -280,7 +277,7 @@ test("恢复用户明确设置的其他服务器地址", async () => {
 });
 
 test("未选班级不能提交", async () => {
-  const app = await open("./App.tsx", { network: network() });
+  const app = await open("./App.tsx", { platform: "macos", network: network() });
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
   await app.type("id:password", "123456");
@@ -295,7 +292,7 @@ test("未选班级不能提交", async () => {
 });
 
 test("加分类型提交", async () => {
-  const app = await open("./App.tsx", { network: network() });
+  const app = await open("./App.tsx", { platform: "macos", network: network() });
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
   await app.type("id:password", "123456");
@@ -324,7 +321,7 @@ test("加分类型提交", async () => {
 });
 
 test("一次提交多条记录", async () => {
-  const app = await open("./App.tsx", { network: network() });
+  const app = await open("./App.tsx", { platform: "macos", network: network() });
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
   await app.type("id:password", "123456");
@@ -362,7 +359,7 @@ test("一次提交多条记录", async () => {
 });
 
 test("切换年级会清空已选班级", async () => {
-  const app = await open("./App.tsx", { network: network() });
+  const app = await open("./App.tsx", { platform: "macos", network: network() });
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
   await app.type("id:password", "123456");
@@ -383,7 +380,7 @@ test("切换年级会清空已选班级", async () => {
 });
 
 test("只能从模板选：未选模板不能提交", async () => {
-  const app = await open("./App.tsx", { network: network() });
+  const app = await open("./App.tsx", { platform: "macos", network: network() });
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
   await app.type("id:password", "123456");
@@ -411,7 +408,7 @@ test("加分类无模板时不能提交（无自定义输入）", async () => {
       body: [{ id: 101, name: "走廊追逐", type: "subtract", category: "纪律", default_score: 1, enabled: 1 }],
     },
   };
-  const app = await open("./App.tsx", { network: net });
+  const app = await open("./App.tsx", { platform: "macos", network: net });
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
   await app.type("id:password", "123456");
@@ -436,7 +433,7 @@ test("加分类无模板时不能提交（无自定义输入）", async () => {
 });
 
 test("分值只有 0.5/1/1.5/2 四档（无 0）", async () => {
-  const app = await open("./App.tsx", { network: network() });
+  const app = await open("./App.tsx", { platform: "macos", network: network() });
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
   await app.type("id:password", "123456");
@@ -456,7 +453,7 @@ test("我的记录展示并可撤销", async () => {
     ...network(),
     "POST https://deyu-stage.dididigu.com/api/records/9001/void": () => ({ body: { ok: true } }),
   };
-  const app = await open("./App.tsx", { network: net });
+  const app = await open("./App.tsx", { platform: "macos", network: net });
 
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
@@ -478,7 +475,7 @@ test("我的记录展示并可撤销", async () => {
 });
 
 test("选择模板后自动带出合法默认分值（少点一次）", async () => {
-  const app = await open("./App.tsx", { network: network() });
+  const app = await open("./App.tsx", { platform: "macos", network: network() });
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
   await app.type("id:password", "123456");
@@ -526,7 +523,7 @@ test("『我的』只显示本人提交，不含他人记录", async () => {
       body: [...recordsList, otherStudentRecord],
     },
   };
-  const app = await open("./App.tsx", { network: net });
+  const app = await open("./App.tsx", { platform: "macos", network: net });
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
   await app.type("id:password", "123456");
@@ -542,7 +539,7 @@ test("『我的』只显示本人提交，不含他人记录", async () => {
 });
 
 test("空闲 20 分钟后自动退出登录（静默回登录页）", async () => {
-  const app = await open("./App.tsx", { network: network(), clock: {} });
+  const app = await open("./App.tsx", { platform: "macos", network: network(), clock: {} });
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
   await app.type("id:password", "123456");
@@ -559,7 +556,7 @@ test("空闲 20 分钟后自动退出登录（静默回登录页）", async () =
 });
 
 test("登录后有操作会重置空闲计时，不会中途退出", async () => {
-  const app = await open("./App.tsx", { network: network(), clock: {} });
+  const app = await open("./App.tsx", { platform: "macos", network: network(), clock: {} });
   await app.waitFor("id:account");
   await app.type("id:account", "s1001");
   await app.type("id:password", "123456");

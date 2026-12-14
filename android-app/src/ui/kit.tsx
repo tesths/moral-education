@@ -2,8 +2,9 @@
 // Features import these; they never import nsh/base controls directly or style
 // controls themselves. Colors are theme tokens only (no raw hex / palette classes).
 
-import { type JSX, type AutoComplete, Image, Text, View, token } from "nsh";
-import { Button, DatePicker, Input, Select } from "nsh/base";
+import { type JSX, type AutoComplete, Image, Text, View, token, platform } from "nsh";
+import { Button, Input, Select } from "nsh/base";
+import { DateTimePicker } from "nsh/mobile";
 import { ICON, type IconName } from "./icons";
 
 // ---- Icon (one SVG family, tinted from a theme token) ----
@@ -188,11 +189,11 @@ export function Field(props: {
   );
 }
 
-// ---- DateField: 日期选择 ----
-// 移动端（Android/iOS）用 nsh/base 的 DatePicker，点自定义触发器打开系统日历（手机为底部
-// sheet）。触发器显示已选日期；未选时显示占位「请选择日期」——日期默认是空，必须主动选择，
-// 避免默认今天被误填。桌面/网页同样用 DatePicker 的弹层日历（无原生控件也可用）。
-// 说明：值以 "YYYY-MM-DD" 传入传出；清空/未选时为 ""。
+// ---- DateField: 日期选择（系统原生选择器，易用） ----
+// 移动端（Android/iOS）用系统自带日期选择器（nsh/mobile 的 DateTimePicker：Android 为
+// 系统日期对话框、iOS 为系统滚轮/日历）；桌面/网页无原生控件，退回文本输入。
+// 日期默认是空、必须主动选择：未选时值传空，字段下方提示「请选择日期」，提交时由页面校验拦截。
+// 值以 "YYYY-MM-DD" 传入传出；未选为 ""。
 export function DateField(props: {
   label?: string;
   value: string; // "YYYY-MM-DD"，"" 表示未选
@@ -201,50 +202,44 @@ export function DateField(props: {
   min?: string | null;
   testID?: string;
 }) {
-  const today = todayStrLocal();
-  const pickerValue = props.value ? props.value : null;
-  const maxDate = props.max ?? null;
-  const minDate = props.min ?? null;
-  // 边界外的日期不可选（未来日期等）；onChange 再兜底一次。
-  const matcher =
-    maxDate || minDate
-      ? (d: string) => (maxDate ? d > maxDate : false) || (minDate ? d < minDate : false)
-      : null;
+  // nsh/mobile's DateTimePicker renders nothing on desktop/web; use the text field there.
+  const native = !platform.desktop && (platform.os === "android" || platform.os === "ios");
   return (
     <View class="gap-1.5">
       {props.label ? <Label>{props.label}</Label> : null}
-      <DatePicker
-        value={pickerValue}
-        disabledMatcher={matcher}
-        cleanable={false}
-        onChange={(e) => {
-          const v = typeof e.value === "string" ? e.value : "";
-          // 再次兜底：不允许未来日期
-          props.onChange(v && v > today ? today : v);
-        }}
-        trigger={
+      <If when={native}>
+        <View class="gap-1">
           <View
-            class={`rounded-field border bg-background px-3.5 min-h-[48px] flex-row items-center justify-between ${
-              props.value ? "border-border" : "border-dashed"
+            class={`rounded-field border bg-background px-3.5 min-h-[48px] justify-center ${
+              props.value ? "border-border" : "border-dashed border-primary/40"
             }`}
-            testID={props.testID}
           >
-            <Text class={`text-base ${props.value ? "text-foreground" : "text-muted-foreground"}`}>
-              {props.value || "请选择日期"}
-            </Text>
-            <Icon name="calendar" size={18} tint={token("muted-foreground")} />
+            <DateTimePicker
+              mode="date"
+              value={props.value || null}
+              min={props.min ?? null}
+              max={props.max ?? null}
+              accessibilityLabel={props.label ?? "选择日期"}
+              testID={props.testID}
+              onChange={(e) => props.onChange(e.value)}
+              class="min-h-[44px] w-full"
+            />
           </View>
-        }
-      />
+          <If when={!props.value}>
+            <Text class="text-xs text-muted-foreground px-1">请选择日期</Text>
+          </If>
+        </View>
+      </If>
+      <If when={!native}>
+        <Field
+          value={props.value}
+          onChange={props.onChange}
+          placeholder="YYYY-MM-DD"
+          testID={props.testID}
+        />
+      </If>
     </View>
   );
-}
-
-// 本地今天 "YYYY-MM-DD"（避免依赖 api.ts，保持 kit 独立）
-function todayStrLocal(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 // ---- Segmented control (type: 扣分 / 加分) ----
