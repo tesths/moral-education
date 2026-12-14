@@ -556,6 +556,27 @@ describe('E2E: 评分录入与统计', () => {
     expect(ordered).toBe(true)
   })
 
+  it('sort=time_asc 时记录按时间从远到近（旧→新）排列', async () => {
+    const adminT = await login('admin', 'admin123')
+    // 造两条不同日期的记录，验证时间升序（旧→新）
+    const stuT = await login('s1001', '123456')
+    const older: any = await $fetch('/api/records', { method: 'POST', body: { class_id: 1, type: 'add', score: 1, reason: 'e2e时间排序旧' }, ...auth(stuT) })
+    const newer: any = await $fetch('/api/records', { method: 'POST', body: { class_id: 1, type: 'add', score: 1, reason: 'e2e时间排序新' }, ...auth(stuT) })
+    await $fetch(`/api/records/${older.id}/date`, { method: 'POST', body: { date: '2026-01-01' }, ...auth(adminT) })
+    await $fetch(`/api/records/${newer.id}/date`, { method: 'POST', body: { date: '2026-02-01' }, ...auth(adminT) })
+
+    const asc: any[] = await $fetch('/api/records?sort=time_asc&limit=10000', auth(adminT))
+    // 整体 created_at 单调不减（允许相等；id 为次级升序）
+    const monotonic = asc.every((r, i) => i === 0
+      || asc[i - 1].created_at < r.created_at
+      || (asc[i - 1].created_at === r.created_at && asc[i - 1].id <= r.id))
+    expect(monotonic).toBe(true)
+    // 明确验证：2026-01-01 的那条排在 2026-02-01 之前
+    const io = asc.findIndex((r) => r.id === older.id)
+    const inew = asc.findIndex((r) => r.id === newer.id)
+    expect(io).toBeLessThan(inew)
+  })
+
   it('班主任查询扣分时看不到录入人（recorder 字段清空）', async () => {
     const adminT = await login('admin', 'admin123')
     await $fetch('/api/admin/users', { method: 'POST', body: { account: 'e2eht2', name: 'E2E班主任2', role: 'head_teacher', password: 'pw123', class_id: 1 }, ...auth(adminT) })

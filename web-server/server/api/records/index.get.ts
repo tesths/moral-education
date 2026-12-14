@@ -48,6 +48,14 @@ export default defineEventHandler(async (event) => {
   const rawOffset = Number(q.offset)
   const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? Math.floor(rawOffset) : 0
 
+  // 排序方式：
+  // - 默认（不传 / sort=class）：按年级→班级升序，同班内按时间倒序（保持原有大量调用方与翻页口径不变）
+  // - sort=time_asc：按时间从远到近（旧→新）排列，供「记录查询」页在可改日期后按时间线查看
+  const sortMode = q.sort === 'time_asc' ? 'time_asc' : 'class'
+  const orderBy = sortMode === 'time_asc'
+    ? 'r.created_at ASC, r.id ASC'
+    : 'c.grade_id, c.id, r.created_at DESC, r.id DESC'
+
   const rows = await db.prepare(`
     SELECT r.*, c.name AS class_name,
            COALESCE(ri.name, r.custom_rule_name) AS rule_name, ri.category,
@@ -59,7 +67,7 @@ export default defineEventHandler(async (event) => {
     JOIN users u ON u.id=r.recorder_user_id
     LEFT JOIN users t ON t.id=r.target_teacher_user_id
     WHERE ${where.join(' AND ')}
-    ORDER BY c.grade_id, c.id, r.created_at DESC, r.id DESC
+    ORDER BY ${orderBy}
     LIMIT ? OFFSET ?`).all(...params, limit, offset)
 
   // 班主任 / 副班主任：查询扣分时看不到录入人（来源），避免暴露检查员身份。

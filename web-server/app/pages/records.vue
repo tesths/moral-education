@@ -157,7 +157,7 @@
           @click="loadMore"
         >加载更多</UButton>
         <span v-if="records.length >= visibleLimit" class="text-xs text-muted">
-          已显示最近 {{ records.length }} 条；更早记录可缩小日期范围后查询
+          已按时间从远到近显示 {{ records.length }} 条；更多记录可缩小日期范围后查询
         </span>
       </div>
     </UCard>
@@ -298,6 +298,8 @@ async function search() {
     if (typeFilter.value && typeFilter.value !== 'all') p.set('type', String(typeFilter.value))
     // 分析对象：班级记录 / 正副班教师记录
     p.set('target', targetMode.value)
+    // 按时间从远到近（旧→新）排序，便于核对/修改录入日期后的时间线
+    p.set('sort', 'time_asc')
     p.set('limit', String(visibleLimit.value))
     records.value = await api<any[]>(`/api/records?${p.toString()}`)
   } finally {
