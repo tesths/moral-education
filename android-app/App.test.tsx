@@ -59,6 +59,51 @@ const network = () => ({
   "GET https://deyu-stage.dididigu.com/api/records?limit=100&offset=0": { body: recordsList },
 });
 
+// 日期默认是空、必须选择：打开日期选择器并点选「今天」（当前月视图里必有今天这一格）。
+async function pickToday(app: any) {
+  await app.press("id:date-input");
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  const iso = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  await app.press(`label:${iso}`);
+}
+
+test("登录后顶栏右上角显示监督员姓名", async () => {
+  const app = await open("./App.tsx", { network: network() });
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("录入评分");
+  // 顶栏姓名徽标存在且显示登录人姓名「张三」
+  expect(app.shows("id:supervisor-name")).toBe(true);
+  expect(app.texts()).toContain("张三");
+});
+
+test("日期默认是空，未选日期不能提交", async () => {
+  const app = await open("./App.tsx", { network: network() });
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("录入评分");
+
+  // 日期占位显示「请选择日期」，默认不是今天
+  expect(app.texts().join()).toContain("请选择日期");
+
+  await app.press("id:grade-select");
+  await app.press("role:option[一年级]");
+  await app.press("id:class-select");
+  await app.press("role:option[1班]");
+  await app.press("选择项目");
+  await app.press("role:option[走廊追逐（1分）]");
+  await app.press("id:score-0-1");
+  // 不选日期直接提交 -> 被拦截
+  await app.press("id:submit-btn");
+  await app.waitFor("请选择日期");
+  expect(app.requests().filter((r) => r.method === "POST" && r.url.endsWith("/api/records")).length).toBe(0);
+});
+
 test("监督员登录并提交一条扣分", async () => {
   const app = await open("./App.tsx", { network: network() });
 
@@ -84,6 +129,7 @@ test("监督员登录并提交一条扣分", async () => {
   await app.press("id:score-0-1");
 
   // Submit
+  await pickToday(app);
   await app.press("id:submit-btn");
 
   // A submit request was made
@@ -94,6 +140,8 @@ test("监督员登录并提交一条扣分", async () => {
   expect(body.type).toBe("subtract");
   expect(body.score).toBe(1);
   expect(body.rule_item_id).toBe(101);
+  // 提交的日期为所选日期（YYYY-MM-DD）
+  expect(body.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 });
 
 test("登录失败显示错误提示", async () => {
@@ -264,6 +312,7 @@ test("加分类型提交", async () => {
   await app.press("选择项目");
   await app.press("role:option[主动问好（2分）]");
   await app.press("id:score-0-2");
+  await pickToday(app);
   await app.press("id:submit-btn");
 
   const posts = app.requests().filter((r) => r.method === "POST" && r.url.endsWith("/api/records"));
@@ -303,6 +352,7 @@ test("一次提交多条记录", async () => {
   // Use the second occurrence: press the last "1.5" chip by pressing by label may be ambiguous;
   // simplest: set row2 score to 1.5 via its chip (score-1.5 appears twice; press first then it re-renders)
   await app.press("id:score-1-1.5");
+  await pickToday(app);
   await app.press("id:submit-btn");
 
   const posts = app.requests().filter((r) => r.method === "POST" && r.url.endsWith("/api/records"));
@@ -346,6 +396,7 @@ test("只能从模板选：未选模板不能提交", async () => {
   await app.press("role:option[1班]");
   // 填了分值但没选项目模板 -> 不能提交
   await app.press("id:score-0-1");
+  await pickToday(app);
   await app.press("id:submit-btn");
   await app.waitFor("请选择项目并选择分值");
   const posts = app.requests().filter((r) => r.method === "POST" && r.url.endsWith("/api/records"));
@@ -378,6 +429,7 @@ test("加分类无模板时不能提交（无自定义输入）", async () => {
   await app.press("id:class-select");
   await app.press("role:option[1班]");
   await app.press("id:score-0-1");
+  await pickToday(app);
   await app.press("id:submit-btn");
   await app.waitFor("请选择项目并选择分值");
   expect(app.requests().filter((r) => r.method === "POST" && r.url.endsWith("/api/records")).length).toBe(0);
@@ -441,6 +493,7 @@ test("选择模板后自动带出合法默认分值（少点一次）", async ()
   // 走廊追逐默认 1 分（合法档位）→ 选模板后应自动选中 1 分，直接提交即可
   await app.press("选择项目");
   await app.press("role:option[走廊追逐（1分）]");
+  await pickToday(app);
   await app.press("id:submit-btn");
 
   const posts = app.requests().filter((r) => r.method === "POST" && r.url.endsWith("/api/records"));

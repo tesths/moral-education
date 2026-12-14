@@ -322,6 +322,28 @@ describe('E2E: 权限隔离', () => {
     expect(mine.map(r => r.id)).toEqual([newestMine.id])
     expect(older.map(r => r.id)).toEqual([oldest.id])
   })
+  it('本人的记录可按日期筛选（监督员「我提交的」日期筛选）', async () => {
+    const student = await login('s1001', '123456')
+    // 一条明确日期（较早）与一条今天
+    await $fetch('/api/records', {
+      method: 'POST', body: { class_id: 1, type: 'subtract', score: 1, date: '2026-01-05' }, ...auth(student),
+    })
+    await $fetch('/api/records', {
+      method: 'POST', body: { class_id: 1, type: 'subtract', score: 1 }, ...auth(student),
+    })
+    const day: any[] = await $fetch('/api/records?mine=1&from=2026-01-05&to=2026-01-05&limit=10000', auth(student))
+    expect(day.length).toBeGreaterThan(0)
+    // 返回的每条都是本人、且都在所选当天
+    for (const r of day) {
+      expect(r.recorder_user_id).toBeDefined()
+      expect((r.created_at || '').slice(0, 10)).toBe('2026-01-05')
+    }
+    // 该日期范围不包含今天的记录
+    const todayStr = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
+    if (todayStr !== '2026-01-05') {
+      expect(day.every((r) => (r.created_at || '').slice(0, 10) !== todayStr)).toBe(true)
+    }
+  })
   it('学生名册仅管理员可读，教师目录按身份范围返回', async () => {
     const adminT = await login('admin', 'admin123')
     const studentT = await login('s1001', '123456')

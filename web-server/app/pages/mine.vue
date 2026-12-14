@@ -1,7 +1,7 @@
 <template>
   <div class="mine">
-    <!-- 本周概览 -->
-    <div class="mine-stats">
+    <!-- 本周概览（按日期筛选时隐藏，避免「本周」数字只统计了所选当天；当天汇总见筛选条） -->
+    <div v-if="!filterDate" class="mine-stats">
       <div class="mine-stat">
         <span class="mine-stat__icon is-primary">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></svg>
@@ -30,10 +30,36 @@
       <button type="button" :disabled="voidingId !== null" @click="load(true)">重试</button>
     </div>
 
+    <!-- 日期筛选：选择某一天，只看自己当天的记录（扣分/加分）；不选则看全部 -->
+    <div class="mine-filter">
+      <label class="mine-filter__label" for="mine-date">按日期筛选</label>
+      <input
+        id="mine-date"
+        v-model="filterDate"
+        type="date"
+        class="mine-filter__input"
+        :max="today"
+        data-testid="mine-date"
+        @change="onFilterDate"
+      />
+      <button
+        v-if="filterDate"
+        type="button"
+        class="mine-filter__clear"
+        data-testid="mine-date-clear"
+        @click="clearFilterDate"
+      >查看全部</button>
+      <span v-if="filterDate" class="mine-filter__hint">
+        {{ filterDate }} 当天：合计
+        <b :class="dayNet >= 0 ? 'is-success' : 'is-danger'">{{ dayNet >= 0 ? '+' : '' }}{{ dayNet }}</b>
+        分
+      </span>
+    </div>
+
     <div v-if="loaded && rows.length === 0" class="mine-empty">
       <svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="#c3c7cd" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/><path d="m9 14 2 2 4-4"/></svg>
-      <p class="mine-empty__title">还没有提交记录</p>
-      <p class="mine-empty__hint">去「录入」页开始打分，提交后会出现在这里</p>
+      <p class="mine-empty__title">{{ filterDate ? '这一天没有提交记录' : '还没有提交记录' }}</p>
+      <p class="mine-empty__hint">{{ filterDate ? '换一个日期看看，或点「查看全部」' : '去「录入」页开始打分，提交后会出现在这里' }}</p>
     </div>
 
     <div v-else class="mine-list">
@@ -96,6 +122,30 @@ const offset = ref(0)
 const voidingId = ref<number | null>(null)
 const PAGE = 100
 
+// 日期筛选：'' = 全部；'YYYY-MM-DD' = 只看当天
+const filterDate = ref('')
+const p2 = (n: number) => String(n).padStart(2, '0')
+const now0 = new Date()
+const today = `${now0.getFullYear()}-${p2(now0.getMonth() + 1)}-${p2(now0.getDate())}`
+
+function onFilterDate() {
+  load(true)
+}
+function clearFilterDate() {
+  if (!filterDate.value) return
+  filterDate.value = ''
+  load(true)
+}
+
+// 筛选当天（已加载的本人的记录）加减分净额
+const dayNet = computed(() => {
+  if (!filterDate.value) return 0
+  return rows.value
+    .filter((r) => r.status === 'active' && (r.created_at || '').slice(0, 10) === filterDate.value)
+    .reduce((s, r) => s + (typeof r.score === 'number' ? r.score : 0), 0)
+})
+
+
 const toastMsg = ref('')
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 onUnmounted(() => clearTimeout(toastTimer))
@@ -112,7 +162,13 @@ async function load(reset: boolean) {
   error.value = ''
   try {
     const off = reset ? 0 : offset.value
-    const data = await api<any[]>(`/api/records?mine=1&limit=${PAGE}&offset=${off}`)
+    const params = new URLSearchParams({ mine: '1', limit: String(PAGE), offset: String(off) })
+    // 日期筛选：from/to 都取所选当天（服务端按 date(created_at) 过滤）
+    if (filterDate.value) {
+      params.set('from', filterDate.value)
+      params.set('to', filterDate.value)
+    }
+    const data = await api<any[]>(`/api/records?${params.toString()}`)
     if (reset) rows.value = data
     else rows.value = [...rows.value, ...data]
     offset.value = off + data.length
@@ -206,6 +262,16 @@ const weekSub = computed(() => weekRows.value.filter((r) => r.type === 'subtract
 
 .mine-alert { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #fdecec; color: #b91c1c; font-size: 13px; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
 .mine-alert button { border: 0; background: #fff; color: #b91c1c; font-weight: 700; border-radius: 8px; padding: 6px 14px; cursor: pointer; }
+
+.mine-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; background: #fff; border: 1px solid #eceef1; border-radius: 12px; padding: 10px 12px; }
+.mine-filter__label { font-size: 13px; font-weight: 600; color: #6b7280; }
+.mine-filter__input { border: 1px solid #d9dce1; border-radius: 8px; padding: 6px 10px; font-size: 14px; color: #111827; background: #fff; -webkit-appearance: none; }
+.mine-filter__input:focus { outline: none; border-color: #b91c1c; }
+.mine-filter__clear { border: 0; background: #f4f5f7; color: #374151; font-size: 13px; font-weight: 600; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+.mine-filter__clear:active { background: #e9eaed; }
+.mine-filter__hint { font-size: 13px; color: #8a8f98; margin-left: auto; }
+.mine-filter__hint .is-success { color: #16a34a; }
+.mine-filter__hint .is-danger { color: #dc2626; }
 
 .rec-toast {
   position: fixed; left: 50%; transform: translateX(-50%);

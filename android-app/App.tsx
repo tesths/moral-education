@@ -48,7 +48,7 @@ function BottomTab(props: { active: Tab; onPick: (t: Tab) => void }) {
   );
 }
 
-function NavRail(props: { active: Tab; onPick: (t: Tab) => void; onLogout: () => void }) {
+function NavRail(props: { active: Tab; onPick: (t: Tab) => void; onLogout: () => void; userName?: string }) {
   const item = (tab: Tab, label: string, icon: IconName) => {
     const on = () => props.active === tab;
     return (
@@ -73,7 +73,9 @@ function NavRail(props: { active: Tab; onPick: (t: Tab) => void; onLogout: () =>
         </View>
         <View class="gap-0.5">
           <Text class="text-base font-bold text-foreground">德育监督</Text>
-          <Text class="text-xs text-muted-foreground">监督员</Text>
+          <Text class="text-xs text-muted-foreground" style={{ numberOfLines: 1 }}>
+            {props.userName || "监督员"}
+          </Text>
         </View>
       </View>
       {item("record", "录入", "edit")}
@@ -152,7 +154,7 @@ function Main() {
     <View class="flex-1 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
       <View class={wide() ? "flex-1 flex-row" : "flex-1"}>
         <If when={wide()}>
-          <NavRail active={tab()} onPick={(t) => tab.set(t)} onLogout={logout} />
+          <NavRail active={tab()} onPick={(t) => tab.set(t)} onLogout={logout} userName={authUser()?.name} />
         </If>
         <View class="flex-1">
           <If when={tab() === "record"}>

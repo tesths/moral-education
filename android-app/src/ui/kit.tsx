@@ -2,9 +2,8 @@
 // Features import these; they never import nsh/base controls directly or style
 // controls themselves. Colors are theme tokens only (no raw hex / palette classes).
 
-import { type JSX, type AutoComplete, Image, Text, View, token, platform } from "nsh";
-import { Button, Input, Select } from "nsh/base";
-import { DateTimePicker } from "nsh/mobile";
+import { type JSX, type AutoComplete, Image, Text, View, token } from "nsh";
+import { Button, DatePicker, Input, Select } from "nsh/base";
 import { ICON, type IconName } from "./icons";
 
 // ---- Icon (one SVG family, tinted from a theme token) ----
@@ -189,47 +188,63 @@ export function Field(props: {
   );
 }
 
-// ---- DateField: system date picker on mobile, text field on web/desktop ----
-// On Android/iOS this is the OS's own date picker (Material date dialog /
-// UIKit wheel) via nsh/mobile's DateTimePicker; on the web and desktops,
-// which have no such control, it falls back to a text input so dev previews work.
+// ---- DateField: 日期选择 ----
+// 移动端（Android/iOS）用 nsh/base 的 DatePicker，点自定义触发器打开系统日历（手机为底部
+// sheet）。触发器显示已选日期；未选时显示占位「请选择日期」——日期默认是空，必须主动选择，
+// 避免默认今天被误填。桌面/网页同样用 DatePicker 的弹层日历（无原生控件也可用）。
+// 说明：值以 "YYYY-MM-DD" 传入传出；清空/未选时为 ""。
 export function DateField(props: {
   label?: string;
-  value: string; // "YYYY-MM-DD"
+  value: string; // "YYYY-MM-DD"，"" 表示未选
   onChange: (v: string) => void;
   max?: string | null; // "YYYY-MM-DD"
   min?: string | null;
   testID?: string;
 }) {
-  // nsh/mobile's DateTimePicker renders nothing on desktop/web; use the text field there.
-  const native = !platform.desktop && (platform.os === "android" || platform.os === "ios");
+  const today = todayStrLocal();
+  const pickerValue = props.value ? props.value : null;
+  const maxDate = props.max ?? null;
+  const minDate = props.min ?? null;
+  // 边界外的日期不可选（未来日期等）；onChange 再兜底一次。
+  const matcher =
+    maxDate || minDate
+      ? (d: string) => (maxDate ? d > maxDate : false) || (minDate ? d < minDate : false)
+      : null;
   return (
     <View class="gap-1.5">
       {props.label ? <Label>{props.label}</Label> : null}
-      <If when={native}>
-        <View class="rounded-field border border-border bg-background px-3.5 min-h-[48px] justify-center">
-          <DateTimePicker
-            mode="date"
-            value={props.value}
-            min={props.min ?? null}
-            max={props.max ?? null}
-            accessibilityLabel={props.label ?? "选择日期"}
+      <DatePicker
+        value={pickerValue}
+        disabledMatcher={matcher}
+        cleanable={false}
+        onChange={(e) => {
+          const v = typeof e.value === "string" ? e.value : "";
+          // 再次兜底：不允许未来日期
+          props.onChange(v && v > today ? today : v);
+        }}
+        trigger={
+          <View
+            class={`rounded-field border bg-background px-3.5 min-h-[48px] flex-row items-center justify-between ${
+              props.value ? "border-border" : "border-dashed"
+            }`}
             testID={props.testID}
-            onChange={(e) => props.onChange(e.value)}
-            class="min-h-[44px] w-full"
-          />
-        </View>
-      </If>
-      <If when={!native}>
-        <Field
-          value={props.value}
-          onChange={props.onChange}
-          placeholder="YYYY-MM-DD"
-          testID={props.testID}
-        />
-      </If>
+          >
+            <Text class={`text-base ${props.value ? "text-foreground" : "text-muted-foreground"}`}>
+              {props.value || "请选择日期"}
+            </Text>
+            <Icon name="calendar" size={18} tint={token("muted-foreground")} />
+          </View>
+        }
+      />
     </View>
   );
+}
+
+// 本地今天 "YYYY-MM-DD"（避免依赖 api.ts，保持 kit 独立）
+function todayStrLocal(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 // ---- Segmented control (type: 扣分 / 加分) ----

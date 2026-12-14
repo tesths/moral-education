@@ -11,7 +11,7 @@ import {
   type ClassInfo,
   type RuleItem,
 } from "../api";
-import { toast } from "../store";
+import { toast, authUser } from "../store";
 
 interface Entry {
   key: number;
@@ -37,7 +37,8 @@ export function RecordPage() {
   const gradeId = signal("");
   const classId = signal("");
   const type = signal<"add" | "subtract">("subtract");
-  const date = signal(todayStr());
+  // 日期默认是空：必须由监督员主动选择，避免默认今天被误填。
+  const date = signal("");
   const entries = signal<Entry[]>([newEntry()]);
   const submitting = signal(false);
 
@@ -126,6 +127,10 @@ export function RecordPage() {
       toast("error", "请先选择班级");
       return;
     }
+    if (!date()) {
+      toast("error", "请选择日期");
+      return;
+    }
     // 只能从模板选：每个有效项必须选了项目（ruleId 非空）且分值 > 0（四档 0.5/1/1.5/2）
     const valid = validEntries();
     if (valid.length === 0) {
@@ -167,9 +172,15 @@ export function RecordPage() {
         title="录入评分"
         subtitle="可检查任意年级 / 班级"
         action={
-          <View class="px-2.5 py-1 rounded-full bg-primary/10 flex-row items-center gap-1">
-            <Icon name="shield" size={14} tint={token("primary")} />
-            <Text class="text-xs font-semibold text-primary">监督员</Text>
+          // 右上角显示当前文明礼仪监督员姓名，登录后即可看到「我是谁」
+          <View
+            class="px-2.5 py-1 rounded-full bg-primary/10 flex-row items-center gap-1.5 max-w-[160px]"
+            testID="supervisor-name"
+          >
+            <Icon name="user" size={14} tint={token("primary")} />
+            <Text class="text-xs font-semibold text-primary" style={{ numberOfLines: 1 }}>
+              {authUser()?.name || "监督员"}
+            </Text>
           </View>
         }
       />
