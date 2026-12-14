@@ -2,7 +2,13 @@
 
 推送代码到 `main`（改动 `web-server/` 时）即可自动部署到 Cloudflare Workers，工作流文件：[`.github/workflows/web-deploy.yml`](../../.github/workflows/web-deploy.yml)。
 
-流程：`pnpm test`（门禁，测试不过不部署）→ `pnpm build:cf` → `wrangler deploy`（Worker）→ 可选 `sync-static.sh`（静态资源镜像到香港 VPS）。
+流程：`pnpm test`（门禁，测试不过不部署）→ `pnpm build:cf` → 可选 `sync-static.sh`（静态资源镜像到香港 VPS，先同步静态资源，**带 3 次重试 + 文件清单核对**）→ `wrangler deploy`（Worker）→ `node scripts/verify-deploy-assets.mjs`（部署后自检线上引用的 /_nuxt 资源是否全 200）。
+
+> ⚠️ **顺序不能反**：必须先把新静态资源同步到 VPS，再部署 Worker。
+> 若先部署 Worker（新 HTML 引用新 hash 的入口 JS）而 VPS 静态同步失败（如 SSH connection reset），
+> Caddy 对 `/_nuxt/*` 只做 `file_server`（缺文件直接 404，不回源 Worker）→ 入口 JS 404 → **整页白屏**。
+> 先同步的话：同步失败会在 Worker 部署前中止（线上保持旧 HTML + 旧资源，仍可用）；同步成功再换 HTML。
+> 事故复盘见本文末尾「2026-12-14 白屏事故」。
 
 > Worker 的运行时密钥 `DATABASE_URL`、`NUXT_JWT_SECRET` 已在 Cloudflare 侧持久化，部署不会清除，CI 里无需重复配置。
 
@@ -55,7 +61,7 @@ gh secret set VPS_HOST -b 'root@45.125.19.193'
 - 生成专用 deploy 密钥 `~/.ssh/deyu_deploy`（ed25519），公钥已追加到 VPS `root@45.125.19.193:~/.ssh/authorized_keys`（不影响个人登录密钥）。
 - 已配置 Secrets：`VPS_SSH_KEY`（专用私钥）、`VPS_HOST=root@45.125.19.193`、`VPS_KNOWN_HOSTS`（固定 host key）。
 - 实测一次 `workflow_dispatch`：Worker 部署成功 + `[sync-static] 上传完成`，VPS `/var/www/deyu-static/_nuxt/` 文件已更新。
-- 现状：**push 到 main（改动 web-server/）即自动：测试 → 构建 → 部署 Cloudflare Worker → 同步静态资源到香港 VPS。**
+- 现状：**push 到 main（改动 web-server/）即自动：测试 → 构建 → 同步静态资源到香港 VPS → 部署 Cloudflare Worker → 部署后资源自检。**
 - 安全提示：`deyu_deploy` 是专用密钥，泄露或需轮换时——从 VPS `authorized_keys` 删掉对应行、重新生成并更新 `VPS_SSH_KEY` Secret 即可。
 
 ## 排障：Worker 503「exceeded resource limits」与偶发 500（2026-12-09）
@@ -65,3 +71,21 @@ gh secret set VPS_HOST -b 'root@45.125.19.193'
 - **现象二：密集压测后连续 503「Worker exceeded resource limits」**。这是 **Cloudflare 对短时高频请求触发的临时资源保护/惩罚**，不是持续故障；**冷几十秒~几分钟会自动恢复**。以真实节奏（单用户间隔 1.5~2s、多人 10 并发）实测：登录均 200，无 500/503。**切勿对线上做几十次/秒的压测**，否则会人为触发 503。
 - 健康检查 `/api/health` 不读库，始终应 200；若它 200 但业务接口异常，多半是 DB 连接层或临时限流，而非 Worker 挂死。
 - 本次线上版本已确认为 git 提交 `aba2f4c`（含上述 db 修复），与 GitHub main 一致。
+
+## 2026-12-14 白屏事故（已修复 + 已加固）
+
+- **现象**：访问 https://deyu-stage.dididigu.com/ 是白页，打开什么都没有。
+- **根因**：`7f6e874` 的 `Web Deploy` 运行中，**「Deploy Worker to Cloudflare」成功**（Worker 的新 HTML 引用
+  新入口 `/_nuxt/D1goFfPx.js`），但随后的 **「Sync static assets to VPS」因 SSH connection reset 失败**
+  → VPS 的 `/var/www/deyu-static/_nuxt/` 缺 D1goFfPx.js → Caddy 对 `/_nuxt/*` 是本地 file_server，返回 404
+  → 页面没有任何 JS 可执行 → 因为 SSR 首屏在等客户端恢复登录身份时是空白的，于是整页白屏。
+- **当时处置**：`gh run rerun 49254305505 --failed` 重跑失败步骤，同步成功，页面恢复。
+- **根治（避免再次发生）**：
+  1. `.github/workflows/web-deploy.yml`：把 `Prepare SSH` + `Sync static assets to VPS` **移到 `Deploy Worker` 之前**；
+     同步失败会 `exit 1` 直接中止 job（**不会**部署新 Worker，线上保持旧版可用）。
+  2. 同步步骤 **3 次重试**（`sleep` 递增），`sync-static.sh` 同步后**核对远端文件清单**（本地所有 `_nuxt` 文件都在远端才算成功）。
+  3. Worker 部署后新增 **`Verify deployed page assets`** 步骤（`web-server/scripts/verify-deploy-assets.mjs`）：
+     抓线上 HTML，其引用的每个 `/_nuxt/*` 必须 200，否则 job 失败报警。
+  4. `web-server/app/app.vue`：SSR 首屏等待登录身份时不再渲染空节点，而是显示「正在加载…」占位；
+     若 10 秒内 app 还没起来，内联脚本把占位改成「页面加载失败，请点击下方链接刷新重试」。
+     —— 即使再遇到 JS 资源加载失败，也**不再是白页**。

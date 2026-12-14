@@ -45,6 +45,14 @@ describe('E2E: Web 统一登录入口', () => {
     expect(page).toContain('data-testid="login-btn"')
     expect(page).not.toContain('href="/student')
   })
+
+  it('/ 的 SSR 首屏不是空白（等待客户端恢复身份时显示加载占位）', async () => {
+    // 2026-12-14 白屏事故：SSR 时 authReady=false → <NuxtLayout v-if> 不渲染 → #__nuxt 为空。
+    // 之后若 JS 资源加载失败，页面就永远是一片白。现在必须有可见的占位提示。
+    const page = String(await $fetch('/'))
+    expect(page).toContain('data-testid="app-boot"')
+    expect(page).toContain('正在加载…')
+  })
 })
 
 describe('E2E: 服务探针', () => {
