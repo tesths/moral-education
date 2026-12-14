@@ -2,7 +2,7 @@
 
 推送代码到 `main`（改动 `web-server/` 时）即可自动部署到 Cloudflare Workers，工作流文件：[`.github/workflows/web-deploy.yml`](../../.github/workflows/web-deploy.yml)。
 
-流程：`pnpm test`（门禁，测试不过不部署）→ `pnpm build:cf` → 可选 `sync-static.sh`（静态资源镜像到香港 VPS，先同步静态资源，**带 3 次重试 + 文件清单核对**）→ `wrangler deploy`（Worker）→ `node scripts/verify-deploy-assets.mjs`（部署后自检线上引用的 /_nuxt 资源是否全 200）。
+流程：`pnpm test`（门禁，测试不过不部署）→ `pnpm build:cf` → `sync-static.sh`（静态资源镜像到香港 VPS，先同步静态资源，**带 3 次重试 + 递归内容校验**）→ `wrangler deploy`（Worker）→ `node scripts/verify-deploy-assets.mjs`（部署后自检线上引用的 /_nuxt 资源是否全 200）→ `verify-boot.mjs`（Chrome 从首页进入登录页，并核对本次构建 ID）。
 
 > ⚠️ **顺序不能反**：必须先把新静态资源同步到 VPS，再部署 Worker。
 > 若先部署 Worker（新 HTML 引用新 hash 的入口 JS）而 VPS 静态同步失败（如 SSH connection reset），
@@ -20,7 +20,7 @@
 |---|---|---|
 | `CLOUDFLARE_API_TOKEN` | ✅ | Cloudflare API Token，权限需含 **Workers Scripts:Edit**（编辑本账号 Worker）。在 Cloudflare 后台 My Profile → API Tokens → Create Token，用「Edit Cloudflare Workers」模板即可。 |
 | `CLOUDFLARE_ACCOUNT_ID` | ✅ | `9aef1d0f1734f9f1f2f0f65e57037369` |
-| `VPS_SSH_KEY` | 可选 | 能登录香港 VPS 的私钥（建议专用 deploy key，`ssh-keygen -t ed25519 -C deyu-deploy`，把公钥加到 VPS 的 `~/.ssh/authorized_keys`）。不配则该步跳过，只部署 Worker、不同步静态。 |
+| `VPS_SSH_KEY` | ✅ | 能登录香港 VPS 的私钥（建议专用 deploy key，`ssh-keygen -t ed25519 -C deyu-deploy`，把公钥加到 VPS 的 `~/.ssh/authorized_keys`）。缺失时中止发布。 |
 | `VPS_HOST` | 可选 | 默认 `root@45.125.19.193` |
 | `VPS_KNOWN_HOSTS` | 可选 | VPS 的 known_hosts 行（`ssh-keyscan 45.125.19.193`）；留空则 CI 首次连接时自动 keyscan。 |
 
@@ -33,7 +33,7 @@ gh secret set CLOUDFLARE_API_TOKEN -b '你的token'
 # Account ID（已知）
 gh secret set CLOUDFLARE_ACCOUNT_ID -b '9aef1d0f1734f9f1f2f0f65e57037369'
 
-# 可选：VPS 同步
+# 必需：VPS 同步
 gh secret set VPS_SSH_KEY -b "$(cat ~/.ssh/deyu_deploy)"
 gh secret set VPS_HOST -b 'root@45.125.19.193'
 ```
@@ -53,7 +53,7 @@ gh secret set VPS_HOST -b 'root@45.125.19.193'
 
 - 已配置 Secrets：`CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID`。
 - 已用一次 push 实测跑通整条流水线：测试 → build:cf → `wrangler deploy`（Worker）全部成功；VPS 同步因未配置 `VPS_SSH_KEY` 自动跳过。
-- 当前状态：**push 到 main（改动 web-server/）即自动部署 Worker**；如需同时把静态资源镜像到香港 VPS，再补 `VPS_SSH_KEY`（及可选 `VPS_HOST`/`VPS_KNOWN_HOSTS`）即可。
+- 当时状态：**push 到 main（改动 web-server/）即自动部署 Worker**；如需同时把静态资源镜像到香港 VPS，再补 `VPS_SSH_KEY`（及可选 `VPS_HOST`/`VPS_KNOWN_HOSTS`）即可。
 - 注意：所用 API Token 设了有效期（`expires_on` 约一周），到期前需在 Cloudflare 续期/重建并更新 Secret，否则部署会鉴权失败。
 
 ## VPS 静态同步已启用（2026-12-09）
@@ -83,7 +83,7 @@ gh secret set VPS_HOST -b 'root@45.125.19.193'
 - **根治（避免再次发生）**：
   1. `.github/workflows/web-deploy.yml`：把 `Prepare SSH` + `Sync static assets to VPS` **移到 `Deploy Worker` 之前**；
      同步失败会 `exit 1` 直接中止 job（**不会**部署新 Worker，线上保持旧版可用）。
-  2. 同步步骤 **3 次重试**（`sleep` 递增），`sync-static.sh` 同步后**核对远端文件清单**（本地所有 `_nuxt` 文件都在远端才算成功）。
+  2. 同步步骤 **3 次重试**（`sleep` 递增），`sync-static.sh` 同步后**递归比对远端文件内容**（`rsync -rcni`，包括子目录）。
   3. Worker 部署后新增 **`Verify deployed page assets`** 步骤（`web-server/scripts/verify-deploy-assets.mjs`）：
      抓线上 HTML，其引用的每个 `/_nuxt/*` 必须 200，否则 job 失败报警。
   4. `web-server/app/app.vue`：SSR 首屏等待登录身份时不再渲染空节点，而是显示「正在加载…」占位；

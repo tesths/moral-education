@@ -23,18 +23,24 @@ async function checkOnce() {
   const refs = [...new Set([...html.matchAll(/_nuxt\/[A-Za-z0-9_.-]+\.(?:js|css)/g)].map((m) => m[0]))]
   if (!refs.length) return { ok: false, why: '首页 HTML 没有引用任何 /_nuxt 资源，可能不是 Nuxt 页面' }
   const bad = []
-  for (const ref of refs) {
+  async function checkAsset(ref) {
     try {
-      const r = await fetchWithTimeout(base + '/' + ref, { method: 'HEAD' })
-      if (r.status !== 200) bad.push(`${r.status} ${ref}`)
+      const r = await fetchWithTimeout(base + '/' + ref, { redirect: 'manual' })
+      const type = r.headers.get('content-type')?.split(';')[0].trim() || ''
+      const validType = ref.endsWith('.css') ? type === 'text/css' : /^(application|text)\/(java|ecma)script$/.test(type)
+      const bytes = (await r.arrayBuffer()).byteLength
+      if (r.status !== 200 || !validType || !bytes) bad.push(`${r.status} ${type} ${bytes}B ${ref}`)
     } catch (e) {
       bad.push(`ERR ${ref} ${e?.message || e}`)
     }
   }
-  return bad.length ? { ok: false, why: '线上缺少资源（会白屏）: ' + bad.join(', ') } : { ok: true, count: refs.length }
+  for (let i = 0; i < refs.length; i += 4) {
+    await Promise.all(refs.slice(i, i + 4).map(checkAsset))
+  }
+  return bad.length ? { ok: false, why: '线上资源异常: ' + bad.join(', ') } : { ok: true, count: refs.length }
 }
 
-// 网络抖动 / 部署刚生效需要一点时间 → 最多重试 6 次（共约 1 分钟）。
+// 网络抖动 / 部署刚生效需要一点时间 → 最多重试 6 次。
 let last
 for (let attempt = 1; attempt <= 6; attempt++) {
   try {
