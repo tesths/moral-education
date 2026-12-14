@@ -208,9 +208,12 @@ export function DateField(props: {
     <View class="gap-1.5">
       {props.label ? <Label>{props.label}</Label> : null}
       <If when={native}>
-        <View class="gap-1">
+        {/* 原生系统选择器作为底层（真正负责接点击、弹出系统日期对话框）；
+            未选日期时，在上面盖一层不透明「请选择日期」遮罩，把系统控件默认显示的「今天」文字挡住，
+            遮罩 pointerEvents=none，点击仍穿透到下层原生控件。这样未选时不显示今天、点一下才弹出。 */}
+        <View class="relative rounded-field">
           <View
-            class={`rounded-field border bg-background px-3.5 min-h-[48px] justify-center ${
+            class={`rounded-field border bg-background min-h-[48px] justify-center px-1 ${
               props.value ? "border-border" : "border-dashed border-primary/40"
             }`}
           >
@@ -226,7 +229,13 @@ export function DateField(props: {
             />
           </View>
           <If when={!props.value}>
-            <Text class="text-xs text-muted-foreground px-1">请选择日期</Text>
+            <View
+              class="rounded-field border border-dashed border-primary/40 bg-background px-3.5 flex-row items-center justify-between py-3"
+              style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, pointerEvents: "none" }}
+            >
+              <Text class="text-base text-muted-foreground">请选择日期</Text>
+              <Icon name="calendar" size={18} tint={token("muted-foreground")} />
+            </View>
           </If>
         </View>
       </If>
