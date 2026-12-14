@@ -514,6 +514,33 @@ describe('E2E: 评分录入与统计', () => {
     expect(afterRow.created_at.slice(11)).toBe(beforeTime)
   })
 
+  it('修改记录日期：非法日期 400、不存在 404、非法 ID 400、已作废 400、未登录 401', async () => {
+    const adminT = await login('admin', 'admin123')
+    const stuT = await login('s1001', '123456')
+    const created: any = await $fetch('/api/records', { method: 'POST', body: { class_id: 1, type: 'add', score: 1, reason: 'e2e改日期边界' }, ...auth(stuT) })
+
+    // 非法（不存在的）日期 => 400
+    await expect($fetch(`/api/records/${created.id}/date`, { method: 'POST', body: { date: '2026-02-30' }, ...auth(adminT) }))
+      .rejects.toMatchObject({ statusCode: 400 })
+    // 空日期 => 400
+    await expect($fetch(`/api/records/${created.id}/date`, { method: 'POST', body: {}, ...auth(adminT) }))
+      .rejects.toMatchObject({ statusCode: 400 })
+    // 不存在的记录 => 404
+    await expect($fetch('/api/records/99999999/date', { method: 'POST', body: { date: '2026-01-05' }, ...auth(adminT) }))
+      .rejects.toMatchObject({ statusCode: 404 })
+    // 非法 ID => 400
+    await expect($fetch('/api/records/0/date', { method: 'POST', body: { date: '2026-01-05' }, ...auth(adminT) }))
+      .rejects.toMatchObject({ statusCode: 400 })
+    // 未登录 => 401
+    await expect($fetch(`/api/records/${created.id}/date`, { method: 'POST', body: { date: '2026-01-05' } }))
+      .rejects.toMatchObject({ statusCode: 401 })
+
+    // 作废后不能再改日期 => 400
+    await $fetch(`/api/records/${created.id}/void`, { method: 'POST', ...auth(adminT) })
+    await expect($fetch(`/api/records/${created.id}/date`, { method: 'POST', body: { date: '2026-01-05' }, ...auth(adminT) }))
+      .rejects.toMatchObject({ statusCode: 400 })
+  })
+
   it('录入人可撤销本人任意记录，不能撤销他人记录；管理员可作废他人记录', async () => {
     const stuT = await login('s1001', '123456')
     const gdT = await login('g1', '123456')
@@ -575,6 +602,33 @@ describe('E2E: 评分录入与统计', () => {
     const io = asc.findIndex((r) => r.id === older.id)
     const inew = asc.findIndex((r) => r.id === newer.id)
     expect(io).toBeLessThan(inew)
+  })
+
+  it('sort=time_asc 与班级/类型筛选叠加仍按时间升序，且分页结果连续不重复', async () => {
+    const adminT = await login('admin', 'admin123')
+    const stuT = await login('s1001', '123456')
+    // 班级 2 造两条不同日期的记录
+    const a: any = await $fetch('/api/records', { method: 'POST', body: { class_id: 2, type: 'add', score: 1, reason: '排序筛选A' }, ...auth(stuT) })
+    const b: any = await $fetch('/api/records', { method: 'POST', body: { class_id: 2, type: 'subtract', score: 1, reason: '排序筛选B' }, ...auth(stuT) })
+    await $fetch(`/api/records/${a.id}/date`, { method: 'POST', body: { date: '2026-04-01' }, ...auth(adminT) })
+    await $fetch(`/api/records/${b.id}/date`, { method: 'POST', body: { date: '2026-05-01' }, ...auth(adminT) })
+
+    // 叠加班级筛选：只含该班，且时间升序
+    const filtered: any[] = await $fetch('/api/records?sort=time_asc&class_id=2&limit=10000', auth(adminT))
+    expect(filtered.every((r) => r.class_id === 2)).toBe(true)
+    const sorted = filtered.every((r, i) => i === 0 || filtered[i - 1].created_at <= r.created_at)
+    expect(sorted).toBe(true)
+    const ia = filtered.findIndex((r) => r.id === a.id)
+    const ib = filtered.findIndex((r) => r.id === b.id)
+    expect(ia).toBeLessThan(ib)
+
+    // 分页：全量前 N 与分页拼接一致
+    const all: any[] = await $fetch('/api/records?sort=time_asc&limit=10000', auth(adminT))
+    const p1: any[] = await $fetch('/api/records?sort=time_asc&limit=2&offset=0', auth(adminT))
+    const p2: any[] = await $fetch('/api/records?sort=time_asc&limit=2&offset=2', auth(adminT))
+    expect([...p1, ...p2].map((r) => r.id)).toEqual(all.slice(0, 4).map((r) => r.id))
+    // 分页之间不重复
+    expect(p1.some((r) => p2.find((x) => x.id === r.id))).toBe(false)
   })
 
   it('班主任查询扣分时看不到录入人（recorder 字段清空）', async () => {
@@ -1082,6 +1136,39 @@ describe('E2E: 年级主任加减分落到班级正副班主任头上', () => {
     // 正、副班各增加 2 分负数
     expect(sumTarget(recsAfter, headId)).toBe(-2)
     expect(sumTarget(recsAfter, deputyId)).toBe(-2)
+  })
+
+  it('管理员改班级记录日期：派生的正/副班教师记录一并改到同一日期', async () => {
+    const adminT = await login('admin', 'admin123')
+    const gdT = await gradeDirector()
+    const { classId, headId, deputyId } = await makeStaffedClass(adminT, 'dt')
+
+    // 年级主任加减分会同时产生班级记录 + 正/副班教师记录
+    const r: any = await $fetch('/api/records', {
+      method: 'POST',
+      body: { class_id: classId, type: 'subtract', score: 1, reason: '改日期-同源' },
+      ...auth(gdT),
+    })
+    expect(r.teacher_record_ids.length).toBe(2)
+
+    // 通过班级记录改到 2026-03-02
+    await $fetch(`/api/records/${r.id}/date`, { method: 'POST', body: { date: '2026-03-02' }, ...auth(adminT) })
+
+    // 班级记录 + 两条教师记录都应落在 2026-03-02
+    const onDay: any[] = await $fetch('/api/records?from=2026-03-02&to=2026-03-02&limit=10000', auth(adminT))
+    const classRow = onDay.find((x) => x.id === r.id)
+    expect(classRow).toBeTruthy()
+    expect(classRow.created_at.slice(0, 10)).toBe('2026-03-02')
+    const headRow = onDay.find((x) => x.target_teacher_user_id === headId && x.class_id === classId)
+    const deputyRow = onDay.find((x) => x.target_teacher_user_id === deputyId && x.class_id === classId)
+    expect(headRow?.created_at.slice(0, 10)).toBe('2026-03-02')
+    expect(deputyRow?.created_at.slice(0, 10)).toBe('2026-03-02')
+
+    // 从教师记录端改日期，也应同步到班级记录与同源教师记录
+    await $fetch(`/api/records/${r.teacher_record_ids[0]}/date`, { method: 'POST', body: { date: '2026-03-03' }, ...auth(adminT) })
+    const onDay3: any[] = await $fetch('/api/records?from=2026-03-03&to=2026-03-03&limit=10000', auth(adminT))
+    expect(onDay3.find((x) => x.id === r.id)?.created_at.slice(0, 10)).toBe('2026-03-03')
+    expect(onDay3.filter((x) => x.target_teacher_user_id && x.class_id === classId).length).toBe(2)
   })
 
   it('年级主任加分：正副班各 +分值', async () => {

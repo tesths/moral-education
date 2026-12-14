@@ -32,4 +32,20 @@ describe('normalizeRecordDateKeepingTime', () => {
   it('原 created_at 缺少时分秒时 => 回退到当前上海时间时分秒', () => {
     expect(normalizeRecordDateKeepingTime('2026-11-10', '2026-11-01', NOW)).toBe('2026-11-10 14:30:15')
   })
+
+  it('输入前后空格会被 trim', () => {
+    expect(normalizeRecordDateKeepingTime('  2026-11-20  ', '2026-11-10 08:05:09', NOW)).toBe('2026-11-20 08:05:09')
+  })
+
+  it('非字符串输入 => null', () => {
+    expect(normalizeRecordDateKeepingTime(123, '2026-11-10 08:00:00', NOW)).toBeNull()
+    expect(normalizeRecordDateKeepingTime({}, '2026-11-10 08:00:00', NOW)).toBeNull()
+    expect(normalizeRecordDateKeepingTime(null, '2026-11-10 08:00:00', NOW)).toBeNull()
+  })
+
+  it('当天边界：今天可改，明天不可改', () => {
+    // NOW 为 2026-11-28；今天=2026-11-28 允许，2026-11-29 为未来 => null
+    expect(normalizeRecordDateKeepingTime('2026-11-28', '2026-11-10 08:00:00', NOW)).toBe('2026-11-28 08:00:00')
+    expect(normalizeRecordDateKeepingTime('2026-11-29', '2026-11-10 08:00:00', NOW)).toBeNull()
+  })
 })
