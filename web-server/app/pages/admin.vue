@@ -94,22 +94,48 @@
 
             <!-- 学生：文明礼仪监督员授权（多选年级） -->
             <div v-else class="border-t border-default pt-3">
-              <div class="flex items-center gap-2 mb-1">
-                <UIcon name="i-lucide-shield-check" class="size-4 text-primary" />
-                <span class="text-sm font-medium text-highlighted">授权年级</span>
-                <UBadge v-if="supervisorGradeIds.length" color="primary" variant="subtle" size="sm">已授权 {{ supervisorGradeIds.length }} 个年级</UBadge>
+              <!-- 学生账号类型：文明礼仪监督员（可录入） / 文明礼仪监督员管理员（只读，只能查） -->
+              <div class="flex flex-wrap items-center gap-2 mb-2" data-testid="student-kind">
+                <span class="text-sm font-medium text-highlighted">账号类型</span>
+                <UButton
+                  size="xs"
+                  :variant="!isSupervisorManagerAccount ? 'solid' : 'soft'"
+                  :color="!isSupervisorManagerAccount ? 'primary' : 'neutral'"
+                  data-testid="student-kind-supervisor"
+                  @click="setStudentKind('student')"
+                >文明礼仪监督员</UButton>
+                <UButton
+                  size="xs"
+                  :variant="isSupervisorManagerAccount ? 'solid' : 'soft'"
+                  :color="isSupervisorManagerAccount ? 'primary' : 'neutral'"
+                  data-testid="student-kind-manager"
+                  @click="setStudentKind('supervisor_manager')"
+                >文明礼仪监督员管理员</UButton>
               </div>
-              <p class="text-xs text-muted mb-2">学生账号即「文明礼仪监督员」：勾选该学生可检查的年级，可勾多个。</p>
-              <div v-if="grades.length" class="flex flex-wrap gap-x-5 gap-y-2">
-                <UCheckbox
-                  v-for="g in grades"
-                  :key="g.id"
-                  :model-value="isSupervisorGrade(g.id)"
-                  :label="g.name"
-                  @update:model-value="(v) => toggleSupervisorGrade(g.id, !!v)"
-                />
-              </div>
-              <p v-else class="text-xs text-muted">暂无年级数据，请先在「年级」页添加年级。</p>
+
+              <template v-if="isSupervisorManagerAccount">
+                <p class="text-xs text-muted mb-1">
+                  文明礼仪监督员管理员：可查看「记录查询」「周/月统计」，<b class="text-highlighted">只能查看</b>（不能录入、不能撤销）。
+                </p>
+              </template>
+              <template v-else>
+                <div class="flex items-center gap-2 mb-1">
+                  <UIcon name="i-lucide-shield-check" class="size-4 text-primary" />
+                  <span class="text-sm font-medium text-highlighted">授权年级</span>
+                  <UBadge v-if="supervisorGradeIds.length" color="primary" variant="subtle" size="sm">已授权 {{ supervisorGradeIds.length }} 个年级</UBadge>
+                </div>
+                <p class="text-xs text-muted mb-2">学生账号即「文明礼仪监督员」：勾选该学生可检查的年级，可勾多个。</p>
+                <div v-if="grades.length" class="flex flex-wrap gap-x-5 gap-y-2">
+                  <UCheckbox
+                    v-for="g in grades"
+                    :key="g.id"
+                    :model-value="isSupervisorGrade(g.id)"
+                    :label="g.name"
+                    @update:model-value="(v) => toggleSupervisorGrade(g.id, !!v)"
+                  />
+                </div>
+                <p v-else class="text-xs text-muted">暂无年级数据，请先在「年级」页添加年级。</p>
+              </template>
             </div>
 
             <div class="flex items-center gap-2 border-t border-default pt-3">
@@ -456,7 +482,7 @@ const allTabs = [
 ]
 const tabs = computed(() => allTabs.filter((t) => !(t as any).hidden))
 /** 教师身份可选角色（学生/监督员不放这里，学生账号用独立 Tab） */
-const teacherRoleOptions = ROLE_OPTIONS.filter((o) => o.value !== 'student')
+const teacherRoleOptions = ROLE_OPTIONS.filter((o) => o.value !== 'student' && o.value !== 'supervisor_manager')
 const roleOptions = teacherRoleOptions
 /** 当前是否处于「学生账号」Tab */
 const isStudentTab = computed(() => tab.value === 'students')
@@ -503,6 +529,7 @@ const ROLE_BADGE_CLASS: Record<string, string> = {
   head_teacher: 'bg-red-200 text-red-900 ring-1 ring-inset ring-red-300',
   deputy_head_teacher: 'bg-rose-200 text-rose-900 ring-1 ring-inset ring-rose-300',
   student: 'bg-red-100 text-rose-700 ring-1 ring-inset ring-rose-200',
+  supervisor_manager: 'bg-rose-50 text-rose-600 ring-1 ring-inset ring-rose-200',
 }
 function roleBadgeClass(role: string): string {
   return ROLE_BADGE_CLASS[role] || 'bg-red-50 text-red-700 ring-1 ring-inset ring-red-200'
@@ -516,6 +543,7 @@ const ROLE_BADGE_SOLID_CLASS: Record<string, string> = {
   head_teacher: 'bg-red-500 text-white ring-1 ring-inset ring-red-500',
   deputy_head_teacher: 'bg-rose-400 text-white ring-1 ring-inset ring-rose-400',
   student: 'bg-red-700 text-white ring-1 ring-inset ring-red-700',
+  supervisor_manager: 'bg-rose-600 text-white ring-1 ring-inset ring-rose-600',
 }
 function roleBadgeSolidClass(role: string): string {
   return ROLE_BADGE_SOLID_CLASS[role] || 'bg-red-600 text-white'
@@ -569,10 +597,12 @@ function sortedRoles(u: any): any[] {
 const gradeOpts = computed(() => [{ label: '（无）', value: 'none' }, ...grades.value.map((g) => ({ label: g.name, value: g.id }))])
 const gradeOptsReal = computed(() => grades.value.map((g) => ({ label: g.name, value: g.id })))
 
-/** 是否为「学生账号」（文明礼仪监督员）：其全部身份均为 student；无任何非 student 身份 */
+/** 学生账号 tab 里的身份：文明礼仪监督员（student）或 文明礼仪监督员管理员（supervisor_manager，只读） */
+const STUDENT_ACCOUNT_ROLES = ['student', 'supervisor_manager']
+/** 是否为「学生账号」：其全部身份均为 student / supervisor_manager；无任何教师身份 */
 function isStudentAccount(u: any): boolean {
   const roles = Array.isArray(u.roles) && u.roles.length ? u.roles : [{ role: u.role }]
-  return roles.every((r: any) => r.role === 'student')
+  return roles.every((r: any) => STUDENT_ACCOUNT_ROLES.includes(r.role))
 }
 /** 教师账号列表 / 学生账号列表（两个 Tab 各自只显示对应类型） */
 const teacherAccounts = computed(() => users.value.filter((u) => !isStudentAccount(u)))
@@ -711,6 +741,8 @@ function roleHint(role: string): string {
   switch (role) {
     case 'admin': case 'principal': case 'moral_director':
       return '校级身份，无需绑定年级/班级'
+    case 'supervisor_manager':
+      return '可查看所有文明礼仪监督员的录入情况（只读）'
     case 'grade_director':
       return '需绑定一个年级（可管理本年级全部班级）'
     case 'head_teacher': case 'deputy_head_teacher':
@@ -741,6 +773,20 @@ function onGradePicked(row: UfRole, v: any) {
 // ---- 文明礼仪监督员（多选年级）----
 // 监督员的「可检查年级」用多条 student 身份（每条绑定一个年级）表示。
 // 这个格子把「勾选哪些年级」直接映射成这些 student 身份行，避免管理员逐行添加身份。
+
+/** 学生账号 Tab 的账号类型：选中 supervisor_manager 时为 true（只读管理员账号，不绑年级） */
+const isSupervisorManagerAccount = computed<boolean>(() =>
+  uf.roles.some((r: UfRole) => r.role === 'supervisor_manager'),
+)
+
+/** 切换学生账号类型：文明礼仪监督员（可录入，需勾授权年级） / 文明礼仪监督员管理员（只读，只能查） */
+function setStudentKind(kind: 'student' | 'supervisor_manager') {
+  if (kind === 'supervisor_manager') {
+    uf.roles = [{ role: 'supervisor_manager', grade_id: 'none', class_id: 'none', is_primary: true }]
+  } else {
+    uf.roles = [emptyRole()]
+  }
+}
 
 /** 当前已勾选为监督员的年级 id 列表（由 uf.roles 中 role=student 的行推导） */
 const supervisorGradeIds = computed<number[]>(() =>
@@ -862,6 +908,7 @@ watch(
 /** 提交前就地校验每条身份的必填范围，给出可读的提示（与后端 roleValidation 规则一致） */
 function validateRolesBeforeSubmit(): string | null {
   if (isStudentTab.value) {
+    if (isSupervisorManagerAccount.value) return null
     if (!supervisorGradeIds.value.length) return '学生账号至少勾选一个授权年级'
     return null
   }

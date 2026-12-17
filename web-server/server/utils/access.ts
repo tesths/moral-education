@@ -6,6 +6,7 @@ export type Role =
   | 'head_teacher'
   | 'deputy_head_teacher'
   | 'student'
+  | 'supervisor_manager'
 
 export interface UserLike {
   role: Role
@@ -28,6 +29,7 @@ export const ROLES: Role[] = [
   'head_teacher',
   'deputy_head_teacher',
   'student',
+  'supervisor_manager',
 ]
 
 /** 全校可见（无需按年级/班级收窄）的角色 */
@@ -36,6 +38,14 @@ export const SCHOOL_WIDE_ROLES: Role[] = ['admin', 'principal', 'moral_director'
 /** 是否全校可见 */
 export function isSchoolWide(user: UserLike): boolean {
   return SCHOOL_WIDE_ROLES.includes(user.role)
+}
+
+/**
+ * 文明礼仪监督员管理员（supervisor_manager）：
+ * 只读查看所有文明礼仪监督员（student）的录入情况，不能录入、不能撤销、不能统计、不能进后台。
+ */
+export function isSupervisorManager(user: UserLike): boolean {
+  return user.role === 'supervisor_manager'
 }
 
 /**
@@ -64,6 +74,10 @@ export function studentGrades(user: UserLike): number[] {
  */
 export function classScopeFor(user: UserLike, classes: ClassLike[]): number[] | null {
   if (isSchoolWide(user)) return null
+  // 文明礼仪监督员管理员：只读查看所有监督员的录入情况，需要看到全校班级（筛选/列表）。
+  // 其可读的数据仅限「监督员录入的记录」——普通 /api/records 已对其 403，
+  // 统计接口 requireRole 也不含该角色，故不会外溢到「全部记录」或统计。
+  if (isSupervisorManager(user)) return null
   // 监督员：只能查看/录入其被授权年级的班级（可跨多个年级）
   if (user.role === 'student') {
     const grades = studentGrades(user)

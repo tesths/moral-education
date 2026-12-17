@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { authRedirect, formatScore, filterClassesForRole, ROLE_LABEL, ROLE_OPTIONS, isMenuActive, menuFor, canRecord, canVoidRecord, isSchoolWide, type AuthUser } from '~~/app/composables/useAuthUtils'
+import { authRedirect, formatScore, filterClassesForRole, ROLE_LABEL, ROLE_OPTIONS, isMenuActive, menuFor, canRecord, canVoidRecord, isSchoolWide, isSupervisorManager, type AuthUser } from '~~/app/composables/useAuthUtils'
 
 describe('formatScore', () => {
   it('加分带 +', () => {
@@ -50,10 +50,11 @@ describe('ROLE_LABEL', () => {
     expect(ROLE_LABEL.grade_director).toBe('年级主任')
     expect(ROLE_LABEL.head_teacher).toBe('班主任')
     expect(ROLE_LABEL.student).toBe('文明礼仪监督员')
+    expect(ROLE_LABEL.supervisor_manager).toBe('文明礼仪监督员管理员')
   })
   it('ROLE_OPTIONS 覆盖全部角色', () => {
     const values = ROLE_OPTIONS.map((o) => o.value).sort()
-    expect(values).toEqual(['admin', 'deputy_head_teacher', 'grade_director', 'head_teacher', 'moral_director', 'principal', 'student'])
+    expect(values).toEqual(['admin', 'deputy_head_teacher', 'grade_director', 'head_teacher', 'moral_director', 'principal', 'student', 'supervisor_manager'])
   })
 })
 
@@ -90,9 +91,13 @@ describe('menuFor（按角色菜单 / 路由白名单同源）', () => {
   })
 
   it('教职角色都含工作台', () => {
-    for (const role of ROLE_OPTIONS.map((o) => o.value).filter((role) => role !== 'student')) {
+    for (const role of ROLE_OPTIONS.map((o) => o.value).filter((role) => role !== 'student' && role !== 'supervisor_manager')) {
       expect(tos(role)[0]).toBe('/')
     }
+  })
+
+  it('supervisor_manager：与校长同样的只读查看菜单（工作台/记录查询/统计），不录入', () => {
+    expect(tos('supervisor_manager')).toEqual(['/', '/records', '/stats'])
   })
 
   it('admin：工作台/记录查询/统计/后台，不录入、不整年级', () => {
@@ -196,5 +201,33 @@ describe('isSchoolWide（全校可见角色）', () => {
     expect(isSchoolWide({ role: 'student' } as any)).toBe(false)
     expect(isSchoolWide(null)).toBe(false)
     expect(isSchoolWide(undefined)).toBe(false)
+  })
+})
+
+describe('文明礼仪监督员管理员（supervisor_manager）', () => {
+  const mgr = { id: 9, account: 'supmgr', name: '监督员管理员', role: 'supervisor_manager', grade_id: null, class_id: null } satisfies AuthUser
+
+  it('登录后进入工作台，可访问记录查询与周/月统计，其他路由回工作台', () => {
+    expect(authRedirect('/login', 'token', mgr)).toBe('/')
+    expect(authRedirect('/', 'token', mgr)).toBeUndefined()
+    expect(authRedirect('/records', 'token', mgr)).toBeUndefined()
+    expect(authRedirect('/stats', 'token', mgr)).toBeUndefined()
+    expect(authRedirect('/admin', 'token', mgr)).toBe('/')
+    expect(authRedirect('/record', 'token', mgr)).toBe('/')
+    expect(authRedirect('/grade-record', 'token', mgr)).toBe('/')
+  })
+  it('不是录入角色、不能撤销记录、isSchoolWide 不含它', () => {
+    expect(canRecord(mgr)).toBe(false)
+    expect(canVoidRecord({ recorder_user_id: 9 }, mgr)).toBe(false)
+    expect(isSchoolWide(mgr)).toBe(false)
+    expect(isSupervisorManager(mgr)).toBe(true)
+    expect(isSupervisorManager({ ...mgr, role: 'admin' })).toBe(false)
+  })
+  it('可筛选全部班级（只读查看所有监督员录入情况）', () => {
+    const classes = [
+      { id: 1, grade_id: 1 },
+      { id: 2, grade_id: 2 },
+    ]
+    expect(filterClassesForRole(classes, mgr).map((c) => c.id)).toEqual([1, 2])
   })
 })

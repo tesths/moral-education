@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { classScopeFor, canRecordClass, canManageAdmin, canVoidRecord, isSchoolWide, canScoreTeachers } from '~~/server/utils/access'
+import { classScopeFor, canRecordClass, canManageAdmin, canVoidRecord, isSchoolWide, canScoreTeachers, isSupervisorManager } from '~~/server/utils/access'
 
 const classes = [
   { id: 1, grade_id: 1 },
@@ -109,5 +109,25 @@ describe('canScoreTeachers - 正副班主任直接加减分权限', () => {
     expect(canScoreTeachers({ role: 'deputy_head_teacher', class_id: 1 }, cls)).toBe(false)
     expect(canScoreTeachers({ role: 'admin' }, cls)).toBe(false)
     expect(canScoreTeachers({ role: 'principal' }, cls)).toBe(false)
+  })
+})
+
+describe('文明礼仪监督员管理员（supervisor_manager）', () => {
+  it('isSupervisorManager 只认 supervisor_manager', () => {
+    expect(isSupervisorManager({ role: 'supervisor_manager' })).toBe(true)
+    expect(isSupervisorManager({ role: 'student' })).toBe(false)
+    expect(isSupervisorManager({ role: 'admin' })).toBe(false)
+  })
+  it('可见全部班级（记录查询/统计为全校口径）', () => {
+    expect(classScopeFor({ role: 'supervisor_manager' }, classes)).toBeNull()
+  })
+  it('不能录入任何班级', () => {
+    expect(canRecordClass({ role: 'supervisor_manager' }, { id: 1, grade_id: 1 })).toBe(false)
+  })
+  it('不能作废、不能管后台、不能给教师加减分、非「全校可见」统计角色', () => {
+    expect(canVoidRecord({ role: 'supervisor_manager' })).toBe(false)
+    expect(canManageAdmin({ role: 'supervisor_manager' })).toBe(false)
+    expect(canScoreTeachers({ role: 'supervisor_manager' }, { id: 1, grade_id: 1 })).toBe(false)
+    expect(isSchoolWide({ role: 'supervisor_manager' })).toBe(false)
   })
 })

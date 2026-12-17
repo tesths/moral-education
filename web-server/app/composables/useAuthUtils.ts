@@ -6,6 +6,7 @@ export type Role =
   | 'head_teacher'
   | 'deputy_head_teacher'
   | 'student'
+  | 'supervisor_manager'
 
 /** 一条可切换的身份（对应 user_roles 表的一行），字段名与后端契约一致 */
 export interface RoleInfo {
@@ -37,6 +38,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   head_teacher: '班主任',
   deputy_head_teacher: '副班主任',
   student: '文明礼仪监督员',
+  supervisor_manager: '文明礼仪监督员管理员',
 }
 
 /** 全部角色，按管理层级由高到低排列（供后台角色下拉复用） */
@@ -48,6 +50,7 @@ export const ROLE_OPTIONS: { label: string; value: Role }[] = [
   { label: '班主任', value: 'head_teacher' },
   { label: '副班主任', value: 'deputy_head_teacher' },
   { label: '文明礼仪监督员', value: 'student' },
+  { label: '文明礼仪监督员管理员', value: 'supervisor_manager' },
 ]
 
 /** 全校可见（无需按年级/班级收窄）的角色 */
@@ -56,6 +59,14 @@ export const SCHOOL_WIDE_ROLES: Role[] = ['admin', 'principal', 'moral_director'
 /** 是否全校可见 */
 export function isSchoolWide(u: AuthUser | null | undefined): boolean {
   return !!u && SCHOOL_WIDE_ROLES.includes(u.role)
+}
+
+/**
+ * 文明礼仪监督员管理员：只读查看所有文明礼仪监督员的录入情况。
+ * 不能录入、不能撤销、不能看统计、不能进后台。
+ */
+export function isSupervisorManager(u: AuthUser | null | undefined): boolean {
+  return !!u && u.role === 'supervisor_manager'
 }
 
 /**
@@ -81,7 +92,8 @@ export interface MenuItem {
 
 /** 当前身份登录后进入的页面。 */
 export function homeForRole(role: Role | null | undefined): string {
-  return role === 'student' ? '/record' : '/'
+  if (role === 'student') return '/record'
+  return '/'
 }
 
 /** 首屏和页面导航使用同一套登录与角色规则。 */
@@ -102,6 +114,7 @@ export function authRedirect(path: string, token: string | null, user: AuthUser 
  * - grade_director：工作台、整年级加减分、记录查询、周/月统计（仅本年级）
  * - head_teacher：工作台、记录查询、周/月统计
  * - student：评分录入、本人记录（只可检查获授权的班级）
+ * - supervisor_manager：工作台、记录查询、周/月统计（只读，只能查）
  */
 export function menuFor(user: AuthUser | null | undefined): MenuItem[] {
   if (!user) return []
@@ -136,6 +149,11 @@ export function menuFor(user: AuthUser | null | undefined): MenuItem[] {
       items.push({ to: '/records', label: '记录查询' })
       items.push({ to: '/stats', label: '周/月统计' })
       break
+    case 'supervisor_manager':
+      // 文明礼仪监督员管理员：只读，只可查（工作台 / 记录查询 / 周月统计）
+      items.push({ to: '/records', label: '记录查询' })
+      items.push({ to: '/stats', label: '周/月统计' })
+      break
   }
   return items
 }
@@ -153,6 +171,7 @@ export function canRecord(u: AuthUser | null | undefined): boolean {
  */
 export function canVoidRecord(record: { recorder_user_id?: number | null } | null | undefined, user: AuthUser | null | undefined): boolean {
   if (!record || !user) return false
+  if (user.role === 'supervisor_manager') return false
   if (user.role === 'admin') return true
   return record.recorder_user_id != null && record.recorder_user_id === user.id
 }
@@ -167,6 +186,8 @@ export function formatScore(type: 'add' | 'subtract', score: number): string {
 export function filterClassesForRole(classes: any[], user: AuthUser | null): any[] {
   if (!user) return []
   if (isSchoolWide(user)) return classes
+  // 文明礼仪监督员管理员：可查看所有监督员录入情况 → 可见全部班级（用于筛选）
+  if (user.role === 'supervisor_manager') return classes
   // 文明礼仪监督员：只能看到/检查被授权年级的班级
   if (user.role === 'student') {
     const grades = studentGrades(user)

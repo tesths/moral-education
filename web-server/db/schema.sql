@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS users (
   account TEXT NOT NULL UNIQUE,
   password_hash TEXT NOT NULL,
   name TEXT NOT NULL,
-  role TEXT NOT NULL CHECK (role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student')),
+  role TEXT NOT NULL CHECK (role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student','supervisor_manager')),
   grade_id INTEGER REFERENCES grades(id),
   class_id INTEGER REFERENCES classes(id),
   active INTEGER NOT NULL DEFAULT 1,
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS user_roles (
   id BIGSERIAL PRIMARY KEY,
   user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  role TEXT NOT NULL CHECK (role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student')),
+  role TEXT NOT NULL CHECK (role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student','supervisor_manager')),
   grade_id INTEGER REFERENCES grades(id),
   class_id INTEGER REFERENCES classes(id),
   enabled INTEGER NOT NULL DEFAULT 1,

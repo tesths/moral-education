@@ -234,10 +234,10 @@ const columns = computed(() => [
 ])
 const typeOptions = [{ label: '全部', value: 'all' }, { label: '扣分', value: 'subtract' }, { label: '加分', value: 'add' }]
 
-/** 可跨年级查看的角色：校长 / 德育主任 / 管理员 / 文明礼仪监督员 */
+/** 可跨年级查看的角色：校长 / 德育主任 / 管理员 / 文明礼仪监督员 / 文明礼仪监督员管理员 */
 const canCrossGrade = computed(() => {
   const u = user.value
-  return !!u && (isSchoolWide(u) || u.role === 'student')
+  return !!u && (isSchoolWide(u) || u.role === 'student' || u.role === 'supervisor_manager')
 })
 
 /** 先按角色权限收窄年级：年级主任仅本年级，班主任仅本班所在年级 */
@@ -245,7 +245,7 @@ const scopedGrades = computed(() => {
   const u = user.value
   const list = grades.value
   if (!u) return list
-  if (isSchoolWide(u) || u.role === 'student') return list
+  if (isSchoolWide(u) || u.role === 'student' || u.role === 'supervisor_manager') return list
   if (u.role === 'grade_director') return list.filter((g) => g.id === u.grade_id)
   if (u.role === 'head_teacher' || u.role === 'deputy_head_teacher') {
     const own = classes.value.find((c) => c.id === u.class_id)

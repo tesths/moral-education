@@ -51,7 +51,8 @@ describe('Neon HTTP transaction adapter', () => {
       { text: 'SELECT ? AS value', params: [7] },
     ])
 
-    expect(fetchMock).toHaveBeenCalledTimes(4)
+    // 4 次 settings 迁移标记查询（教师归属 / 监督员管理员角色 / 已 seeded / 角色唯一索引）+ 1 次事务
+    expect(fetchMock).toHaveBeenCalledTimes(5)
     expect(requests.at(-1)?.body.queries).toHaveLength(2)
     expect(results[1].rows).toEqual([{ value: 7 }])
   })

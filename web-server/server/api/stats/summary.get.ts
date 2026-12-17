@@ -5,7 +5,8 @@ import { rangeOf, parseRange } from '~~/server/utils/stats'
 
 export default defineEventHandler(async (event) => {
   // H1：监督员 student 的 classScopeFor 为 null（全部班级），不得直接读取全校统计
-  const user = await requireRole(event, 'admin', 'principal', 'moral_director', 'grade_director', 'head_teacher', 'deputy_head_teacher')
+  // supervisor_manager（文明礼仪监督员管理员）为只读角色：可查看统计（与校长同口径，全校）。
+  const user = await requireRole(event, 'admin', 'principal', 'moral_director', 'grade_director', 'head_teacher', 'deputy_head_teacher', 'supervisor_manager')
   const q = getQuery(event)
   // 默认：自然周（本周一~周日）。传 from 且 to 时按自定义区间；否则兼容旧的 period/ref 参数。
   const custom = parseRange(q.from as string | undefined, q.to as string | undefined)

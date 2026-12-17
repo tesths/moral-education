@@ -93,6 +93,19 @@ describe('validateRoleAssignments', () => {
     ]), 400)
   })
 
+  it('supervisor_manager（文明礼仪监督员管理员）是校级只读身份：不绑年级/班级，绑了就 400', async () => {
+    await expect(validateRoleAssignments(db, [
+      { role: 'supervisor_manager', is_primary: true },
+    ])).resolves.toMatchObject([{ role: 'supervisor_manager', grade_id: null, class_id: null, is_primary: true }])
+
+    await rejectsStatusCode(validateRoleAssignments(db, [
+      { role: 'supervisor_manager', grade_id: 1, is_primary: true },
+    ]), 400)
+    await rejectsStatusCode(validateRoleAssignments(db, [
+      { role: 'supervisor_manager', class_id: 11, is_primary: true },
+    ]), 400)
+  })
+
   it('requires exactly one primary role and rejects duplicate assignments', async () => {
     await rejectsStatusCode(validateRoleAssignments(db, [
       { role: 'grade_director', grade_id: 1, is_primary: false },

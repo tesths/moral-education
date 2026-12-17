@@ -1,9 +1,13 @@
 import { requireUser } from '~~/server/utils/session'
 import { getDb } from '~~/server/utils/db'
-import { canVoidRecord } from '~~/server/utils/access'
+import { canVoidRecord, isSupervisorManager } from '~~/server/utils/access'
 
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event)
+  // 文明礼仪监督员管理员为只读角色：不能撤销任何记录（包括碰巧同一 user id 的记录）
+  if (isSupervisorManager(user)) {
+    throw createError({ statusCode: 403, statusMessage: '无权限：只读账号不能撤销记录' })
+  }
   const id = Number(getRouterParam(event, 'id'))
   if (!Number.isInteger(id) || id <= 0) {
     throw createError({ statusCode: 400, statusMessage: '记录 ID 非法' })

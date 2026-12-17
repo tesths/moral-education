@@ -96,3 +96,53 @@ describe('后台「文明礼仪监督员（多选年级）」格子', () => {
     expect(vm.uf.roles.some((r: any) => r.is_primary)).toBe(true)
   })
 })
+
+describe('学生账号 · 文明礼仪监督员管理员（只读）类型切换', () => {
+  beforeEach(() => {
+    fetchMock.mockReset()
+    mockInitialData()
+    if (import.meta.client) localStorage.clear()
+  })
+
+  it('切到「文明礼仪监督员管理员」→ uf.roles 变成一条 supervisor_manager 主身份（不绑年级）', async () => {
+    const wrapper: any = await mountAdmin()
+    const vm = wrapper.vm
+    vm.tab = 'students'
+    await wrapper.vm.$nextTick()
+    expect(vm.isStudentTab).toBe(true)
+    expect(vm.isSupervisorManagerAccount).toBe(false)
+
+    vm.setStudentKind('supervisor_manager')
+    await wrapper.vm.$nextTick()
+
+    expect(vm.isSupervisorManagerAccount).toBe(true)
+    expect(vm.uf.roles).toEqual([{ role: 'supervisor_manager', grade_id: 'none', class_id: 'none', is_primary: true }])
+    expect(vm.rolePayload()).toEqual([{ role: 'supervisor_manager', grade_id: null, class_id: null, is_primary: true }])
+    expect(vm.validateRolesBeforeSubmit()).toBeNull()
+  })
+
+  it('切回「文明礼仪监督员」→ 恢复默认身份，仍需勾选授权年级', async () => {
+    const wrapper: any = await mountAdmin()
+    const vm = wrapper.vm
+    vm.tab = 'students'
+    await wrapper.vm.$nextTick()
+    vm.setStudentKind('supervisor_manager')
+    await wrapper.vm.$nextTick()
+    vm.setStudentKind('student')
+    await wrapper.vm.$nextTick()
+
+    expect(vm.isSupervisorManagerAccount).toBe(false)
+    expect(vm.validateRolesBeforeSubmit()).toBe('学生账号至少勾选一个授权年级')
+    vm.toggleSupervisorGrade(1, true)
+    await wrapper.vm.$nextTick()
+    expect(vm.validateRolesBeforeSubmit()).toBeNull()
+  })
+
+  it('监督员管理员属于「学生账号」（不在教师账号列表里）', async () => {
+    const wrapper: any = await mountAdmin()
+    const vm = wrapper.vm
+    expect(vm.isStudentAccount({ roles: [{ role: 'supervisor_manager' }], role: 'supervisor_manager' })).toBe(true)
+    expect(vm.isStudentAccount({ roles: [{ role: 'student', grade_id: 1 }], role: 'student' })).toBe(true)
+    expect(vm.isStudentAccount({ roles: [{ role: 'head_teacher' }], role: 'head_teacher' })).toBe(false)
+  })
+})

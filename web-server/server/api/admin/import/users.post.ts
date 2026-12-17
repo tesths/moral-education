@@ -13,6 +13,7 @@ const ROLE_ALIASES: Record<string, Role> = {
   校长: 'principal',
   超级管理员: 'admin',
   文明礼仪监督员: 'student',
+  文明礼仪监督员管理员: 'supervisor_manager',
 }
 
 function text(v: unknown): string {

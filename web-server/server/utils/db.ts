@@ -409,7 +409,7 @@ function initSqliteSchema(db: any) {
     account TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
     name TEXT NOT NULL,
-    role TEXT NOT NULL CHECK(role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student')),
+    role TEXT NOT NULL CHECK(role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student','supervisor_manager')),
     grade_id INTEGER REFERENCES grades(id),
     class_id INTEGER REFERENCES classes(id),
     active INTEGER NOT NULL DEFAULT 1,
@@ -418,7 +418,7 @@ function initSqliteSchema(db: any) {
   CREATE TABLE IF NOT EXISTS user_roles (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    role TEXT NOT NULL CHECK(role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student')),
+    role TEXT NOT NULL CHECK(role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student','supervisor_manager')),
     grade_id INTEGER REFERENCES grades(id),
     class_id INTEGER REFERENCES classes(id),
     enabled INTEGER NOT NULL DEFAULT 1,
@@ -551,6 +551,79 @@ const SEEDED_KEY = 'db_seeded_v1'
 const ROLE_INDEX_KEY = 'role_assignment_indexes_v1'
 /** 教师归属（records.target_teacher_user_id / source_record_id）迁移标记。 */
 const TEACHER_TARGET_KEY = '{{SECRET_zhcnfgnp}}'
+/** 文明礼仪监督员管理员（supervisor_manager）角色枚举迁移标记。 */
+const SUPERVISOR_MANAGER_KEY = '{{SECRET_kbflj7ep}}'
+
+/**
+ * 文明礼仪监督员管理员（supervisor_manager）角色迁移（幂等）：
+ * users.role / user_roles.role 的 CHECK 约束里加入 'supervisor_manager'。
+ * 旧库的 CHECK 不含该值时写入会失败，所以必须跑一次（用 settings 标记控制，只执行一次）。
+ * 兼容 SQLite 与 Postgres。
+ */
+async function ensureSupervisorManagerRole(db: DbAdapter) {
+  if (await getSetting(db, SUPERVISOR_MANAGER_KEY) === '1') return
+  try {
+    if (db.mode === 'postgres') {
+      // 约束名固定为 <table>_role_check（见 ensureDeputySupport）
+      for (const [table, cname] of [['users', 'users_role_check'], ['user_roles', 'user_roles_role_check']] as const) {
+        await db.exec(`ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${cname}`)
+        await db.exec(`ALTER TABLE ${table} ADD CONSTRAINT ${cname} CHECK (role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student','supervisor_manager'))`)
+      }
+    } else {
+      const tblSql = async (name: string): Promise<string> => {
+        const r = await db.prepare('SELECT sql FROM sqlite_master WHERE type=? AND name=?').get('table', name) as any
+        return r?.sql || ''
+      }
+      if (!(await tblSql('users')).includes('supervisor_manager')) {
+        await db.exec('PRAGMA foreign_keys=OFF')
+        try {
+          await db.exec(`CREATE TABLE users__new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            account TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL,
+            name TEXT NOT NULL,
+            role TEXT NOT NULL CHECK(role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student','supervisor_manager')),
+            grade_id INTEGER REFERENCES grades(id),
+            class_id INTEGER REFERENCES classes(id),
+            active INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+          )`)
+          await db.exec(`INSERT INTO users__new(id,account,password_hash,name,role,grade_id,class_id,active,created_at)
+            SELECT id,account,password_hash,name,role,grade_id,class_id,active,created_at FROM users`)
+          await db.exec('DROP TABLE users')
+          await db.exec('ALTER TABLE users__new RENAME TO users')
+        } finally {
+          await db.exec('PRAGMA foreign_keys=ON')
+        }
+      }
+      if (!(await tblSql('user_roles')).includes('supervisor_manager')) {
+        await db.exec('PRAGMA foreign_keys=OFF')
+        try {
+          await db.exec(`CREATE TABLE user_roles__new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            role TEXT NOT NULL CHECK(role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student','supervisor_manager')),
+            grade_id INTEGER REFERENCES grades(id),
+            class_id INTEGER REFERENCES classes(id),
+            enabled INTEGER NOT NULL DEFAULT 1,
+            is_primary INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+          )`)
+          await db.exec(`INSERT INTO user_roles__new(id,user_id,role,grade_id,class_id,enabled,is_primary,created_at)
+            SELECT id,user_id,role,grade_id,class_id,enabled,is_primary,created_at FROM user_roles`)
+          await db.exec('DROP TABLE user_roles')
+          await db.exec('ALTER TABLE user_roles__new RENAME TO user_roles')
+          await db.exec('CREATE INDEX IF NOT EXISTS idx_user_roles_user ON user_roles(user_id)')
+        } finally {
+          await db.exec('PRAGMA foreign_keys=ON')
+        }
+      }
+    }
+    await setSetting(db, SUPERVISOR_MANAGER_KEY, '1')
+  } catch {
+    // 瞬时失败忽略：DDL 幂等，下次冷启动重试；不阻断本次请求。
+  }
+}
 
 async function ensureRoleAssignmentIndexes(db: DbAdapter) {
   if (await getSetting(db, ROLE_INDEX_KEY) === '1') return
@@ -579,6 +652,9 @@ async function ensureSeed(db: DbAdapter) {
   // 教师归属列（records.target_teacher_user_id / source_record_id）迁移：即便库已 seed 完成，
   // 已有历史库也需要补列，故放在 seeded 短路之前，单独用标记控制。
   await ensureTeacherTargetColumns(db)
+  // 文明礼仪监督员管理员角色（users/user_roles 的 role CHECK 加入 supervisor_manager）：
+  // 同样放在 seeded 短路之前，旧库也要跑一次（幂等，settings 标记控制）。
+  await ensureSupervisorManagerRole(db)
   // 快速短路：数据库已初始化/迁移完成（settings 标记存在）时，直接返回，
   // 不再执行任何 DDL 或初始化查询。这使每次冷启动的开销降到「一次 settings 查询」以内，
   // 避免并发冷启动时重复 DDL 持锁 / 大量初始查询导致的 500/503（Worker CPU 超限、行锁竞争）。
@@ -711,7 +787,7 @@ async function ensureDeputySupport(db: DbAdapter) {
     // 重建两条 CHECK 约束，加入 deputy_head_teacher（约束名固定为 <table>_role_check）
     for (const [table, cname] of [['users', 'users_role_check'], ['user_roles', 'user_roles_role_check']] as const) {
       await db.exec(`ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${cname}`)
-      await db.exec(`ALTER TABLE ${table} ADD CONSTRAINT ${cname} CHECK (role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student'))`)
+      await db.exec(`ALTER TABLE ${table} ADD CONSTRAINT ${cname} CHECK (role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student','supervisor_manager'))`)
     }
     return
   }
@@ -736,7 +812,7 @@ async function ensureDeputySupport(db: DbAdapter) {
         account TEXT NOT NULL UNIQUE,
         password_hash TEXT NOT NULL,
         name TEXT NOT NULL,
-        role TEXT NOT NULL CHECK(role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student')),
+        role TEXT NOT NULL CHECK(role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student','supervisor_manager')),
         grade_id INTEGER REFERENCES grades(id),
         class_id INTEGER REFERENCES classes(id),
         active INTEGER NOT NULL DEFAULT 1,
@@ -757,7 +833,7 @@ async function ensureDeputySupport(db: DbAdapter) {
       await db.exec(`CREATE TABLE user_roles__new (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        role TEXT NOT NULL CHECK(role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student')),
+        role TEXT NOT NULL CHECK(role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student','supervisor_manager')),
         grade_id INTEGER REFERENCES grades(id),
         class_id INTEGER REFERENCES classes(id),
         enabled INTEGER NOT NULL DEFAULT 1,
@@ -785,7 +861,7 @@ async function ensureUserRoles(db: DbAdapter) {
     ? `CREATE TABLE IF NOT EXISTS user_roles (
         id SERIAL PRIMARY KEY,
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        role TEXT NOT NULL CHECK(role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student')),
+        role TEXT NOT NULL CHECK(role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student','supervisor_manager')),
         grade_id INTEGER REFERENCES grades(id),
         class_id INTEGER REFERENCES classes(id),
         enabled INTEGER NOT NULL DEFAULT 1,
@@ -795,7 +871,7 @@ async function ensureUserRoles(db: DbAdapter) {
     : `CREATE TABLE IF NOT EXISTS user_roles (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        role TEXT NOT NULL CHECK(role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student')),
+        role TEXT NOT NULL CHECK(role IN ('admin','principal','moral_director','grade_director','head_teacher','deputy_head_teacher','student','supervisor_manager')),
         grade_id INTEGER REFERENCES grades(id),
         class_id INTEGER REFERENCES classes(id),
         enabled INTEGER NOT NULL DEFAULT 1,

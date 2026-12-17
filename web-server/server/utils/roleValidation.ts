@@ -54,6 +54,7 @@ export async function validateRoleAssignments(db: DbAdapter, raw: unknown): Prom
       case 'admin':
       case 'principal':
       case 'moral_director':
+      case 'supervisor_manager':
         if (grade_id != null || class_id != null) {
           throw createError({ statusCode: 400, statusMessage: '校级身份不能绑定年级或班级' })
         }

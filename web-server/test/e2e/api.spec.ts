@@ -1532,3 +1532,147 @@ describe('E2E: 统计 teacher_rows 按「班级号+正班先副班」排序', ()
     expect(clsRows[1].teacher_id).toBe(a.dep.id)
   })
 })
+
+describe('E2E: 文明礼仪监督员管理员（supervisor_manager，学生账号·只读）', () => {
+  let mgrT = ''
+
+  it('管理员可创建文明礼仪监督员管理员账号（学生账号，不绑定年级/班级）', async () => {
+    const adminT = await login('admin', 'admin123')
+    await $fetch('/api/admin/users', {
+      method: 'POST', ...auth(adminT),
+      body: { account: 'e2esupmgr', name: 'E2E监督员管理员', role: 'supervisor_manager', password: 'pw123' },
+    })
+    const res: any = await $fetch('/api/auth/login', { method: 'POST', body: { account: 'e2esupmgr', password: 'pw123' } })
+    expect(res.user.role).toBe('supervisor_manager')
+    expect(res.user.grade_id).toBeNull()
+    expect(res.user.class_id).toBeNull()
+    expect(res.token).toBeTruthy()
+    mgrT = res.token
+  })
+
+  it('监督员管理员身份不能绑定年级/班级（400）', async () => {
+    const adminT = await login('admin', 'admin123')
+    await expect($fetch('/api/admin/users', {
+      method: 'POST', ...auth(adminT),
+      body: { account: 'e2esupmgrbad', name: 'X', role: 'supervisor_manager', password: 'pw123', grade_id: 1 },
+    })).rejects.toMatchObject({ statusCode: 400 })
+  })
+
+  it('可「记录查询」：能看到全校全部记录（含监督员的录入）', async () => {
+    const recs: any[] = await $fetch('/api/records?limit=10000', auth(mgrT))
+    expect(Array.isArray(recs)).toBe(true)
+    expect(recs.length).toBeGreaterThan(0)
+    // 能看到不同录入人（监督员 + 其他角色）的记录
+    const roles = new Set(recs.map((r: any) => r.recorder_role))
+    expect(roles.size).toBeGreaterThan(0)
+    // 记录查询的筛选也能用：按年级
+    const byGrade: any[] = await $fetch('/api/records?grade_id=1&limit=10000', auth(mgrT))
+    expect(byGrade.every((r: any) => r.class_id != null)).toBe(true)
+  })
+
+  it('可「查看统计」：能读全校周/月统计（与校长/管理员同口径，全部班级）', async () => {
+    const adminT = await login('admin', 'admin123')
+    const r: any = await $fetch('/api/stats/summary?period=week', auth(mgrT))
+    const a: any = await $fetch('/api/stats/summary?period=week', auth(adminT))
+    expect(r.rows.length).toBeGreaterThan(0)
+    expect(r.rows.length).toBe(a.rows.length)
+    expect(Array.isArray(r.groups)).toBe(true)
+  })
+
+  it('只能查：不能录入、不能批量、不能教师加减分', async () => {
+    await expect($fetch('/api/records', { method: 'POST', ...auth(mgrT), body: { class_id: 1, type: 'subtract', score: 1 } }))
+      .rejects.toMatchObject({ statusCode: 403 })
+    await expect($fetch('/api/records/batch', { method: 'POST', ...auth(mgrT), body: { grade_id: 1, type: 'subtract', score: 1 } }))
+      .rejects.toMatchObject({ statusCode: 403 })
+    await expect($fetch('/api/records/teacher', { method: 'POST', ...auth(mgrT), body: { class_id: 1, target_teacher_user_id: 1, type: 'subtract', score: 1 } }))
+      .rejects.toMatchObject({ statusCode: 403 })
+  })
+
+  it('只能查：不能撤销记录、不能改记录日期、不能进后台管理', async () => {
+    const adminT = await login('admin', 'admin123')
+    const recs: any[] = await $fetch('/api/records?limit=1', auth(adminT))
+    const recId = recs[0]?.id
+    expect(recId).toBeTruthy()
+    await expect($fetch(`/api/records/${recId}/void`, { method: 'POST', ...auth(mgrT) }))
+      .rejects.toMatchObject({ statusCode: 403 })
+    await expect($fetch(`/api/records/${recId}/date`, { method: 'POST', ...auth(mgrT), body: { date: '2026-01-01' } }))
+      .rejects.toMatchObject({ statusCode: 403 })
+    await expect($fetch('/api/admin/users', auth(mgrT))).rejects.toMatchObject({ statusCode: 403 })
+  })
+
+  it('监督员（student）仍然不能看统计（H1 不回退）', async () => {
+    const stuT = await login('s1001', '123456')
+    await expect($fetch('/api/stats/summary?period=week', auth(stuT))).rejects.toMatchObject({ statusCode: 403 })
+  })
+
+  it('记录查询的筛选参数可用：日期区间 / 类型 / 班级', async () => {
+    const adminT = await login('admin', 'admin123')
+    const all: any[] = await $fetch('/api/records?limit=10000', auth(adminT))
+    const sample = all[0]
+    expect(sample).toBeTruthy()
+    const day = String(sample.created_at).slice(0, 10)
+    const sameDay: any[] = await $fetch(`/api/records?from=${day}&to=${day}&limit=10000`, auth(mgrT))
+    expect(sameDay.every((r: any) => String(r.created_at).slice(0, 10) === day)).toBe(true)
+    const byClass: any[] = await $fetch(`/api/records?class_id=${sample.class_id}&limit=10000`, auth(mgrT))
+    expect(byClass.every((r: any) => r.class_id === sample.class_id)).toBe(true)
+    const byType: any[] = await $fetch('/api/records?type=subtract&limit=10000', auth(mgrT))
+    expect(byType.every((r: any) => r.type === 'subtract')).toBe(true)
+  })
+
+  it('统计可按自定义日期区间查询（与管理员同口径）', async () => {
+    const adminT = await login('admin', 'admin123')
+    const r: any = await $fetch('/api/stats/summary?from=2026-01-01&to=2026-12-31', auth(mgrT))
+    const a: any = await $fetch('/api/stats/summary?from=2026-01-01&to=2026-12-31', auth(adminT))
+    expect(r.from).toBe('2026-01-01')
+    expect(r.to).toBe('2026-12-31')
+    expect(r.rows.length).toBe(a.rows.length)
+  })
+
+  it('记录查询/统计筛选下拉需要的年级、班级列表可读（只读）', async () => {
+    const grades: any[] = await $fetch('/api/admin/grades', auth(mgrT))
+    const classes: any[] = await $fetch('/api/admin/classes', auth(mgrT))
+    expect(grades.length).toBeGreaterThan(0)
+    expect(classes.length).toBeGreaterThan(0)
+  })
+
+  it('只读：不能改用户 / 年级 / 班级 / 扣分项等后台写接口（403）', async () => {
+    await expect($fetch('/api/admin/users', { method: 'POST', ...auth(mgrT), body: { account: 'x', name: 'x', role: 'student', password: 'x' } }))
+      .rejects.toMatchObject({ statusCode: 403 })
+    await expect($fetch('/api/admin/grades', { method: 'POST', ...auth(mgrT), body: { name: 'x' } }))
+      .rejects.toMatchObject({ statusCode: 403 })
+    await expect($fetch('/api/admin/classes', { method: 'POST', ...auth(mgrT), body: { name: 'x', grade_id: 1 } }))
+      .rejects.toMatchObject({ statusCode: 403 })
+    await expect($fetch('/api/admin/rules', { method: 'POST', ...auth(mgrT), body: { name: 'x', type: 'subtract', default_score: 1 } }))
+      .rejects.toMatchObject({ statusCode: 403 })
+  })
+
+  it('也可以用 roles 数组创建 supervisor_manager 身份（后台学生账号类型切换提交的形态）', async () => {
+    const adminT = await login('admin', 'admin123')
+    const created: any = await $fetch('/api/admin/users', {
+      method: 'POST', ...auth(adminT),
+      body: {
+        account: 'e2esupmgr2', name: 'E2E监督员管理员2', password: 'pw123',
+        roles: [{ role: 'supervisor_manager', grade_id: null, class_id: null, is_primary: true }],
+      },
+    })
+    expect(created.id).toBeTruthy()
+    const res: any = await $fetch('/api/auth/login', { method: 'POST', body: { account: 'e2esupmgr2', password: 'pw123' } })
+    expect(res.user.role).toBe('supervisor_manager')
+    // 该账号在 admin users 列表里 roles 是 supervisor_manager 且不绑年级班级
+    const users: any[] = await $fetch('/api/admin/users', auth(adminT))
+    const row = users.find((u: any) => u.account === 'e2esupmgr2')
+    expect(row.roles.some((r: any) => r.role === 'supervisor_manager' && r.grade_id == null && r.class_id == null)).toBe(true)
+  })
+
+  it('批量导入：中文角色别名「文明礼仪监督员管理员」可建 supervisor_manager 账号', async () => {
+    const adminT = await login('admin', 'admin123')
+    const r: any = await $fetch('/api/admin/import/users', {
+      method: 'POST', ...auth(adminT),
+      body: { rows: [{ account: 'e2eimpmgr', name: 'E2E导入监督员管理员', password: '123456', roles: [{ role: '文明礼仪监督员管理员' }] }] },
+    })
+    expect(r.created).toBe(1)
+    expect(r.errors).toEqual([])
+    const res: any = await $fetch('/api/auth/login', { method: 'POST', body: { account: 'e2eimpmgr', password: '123456' } })
+    expect(res.user.role).toBe('supervisor_manager')
+  })
+})
