@@ -1,8 +1,8 @@
 {
   "name": "德育监督",
   "id": "com.diyu.inspector",
-  "version": "0.10.0",
-  "build": 10,
+  "version": "0.11.0",
+  "build": 11,
   "tailwind": {
     "colors": {
       "success": "#16a34a",

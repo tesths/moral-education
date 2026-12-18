@@ -805,3 +805,115 @@ test("管理员同样受空闲 20 分钟自动退出（回到登录页）", asyn
   await app.waitFor("id:account");
   expect(app.storage()["deyu.token"]).toBeUndefined();
 });
+
+// ============================================================
+// 文明礼仪监督员管理员 · 「按某一天查看」（查看具体某一天的录入）
+// ============================================================
+
+test("管理员「按某一天查看」：选 2026-12-15 → /api/records 的 from/to 都是这一天，页面显示当天横幅", async () => {
+  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
+  await loginManager(app);
+
+  const recReqs = () => app.requests().filter((r: any) => r.url.includes("/api/records"));
+  const before = recReqs().length;
+
+  await app.clear("id:day-picker");
+  await app.type("id:day-picker", "2026-12-15");
+  await app.press("id:day-view");
+  await app.waitUntil(() => recReqs().length > before);
+
+  const lastUrl = recReqs().at(-1)!.url;
+  expect(lastUrl).toContain("from=2026-12-15");
+  expect(lastUrl).toContain("to=2026-12-15");
+  // 只按这一天：不再带 周区间 的旧日期
+  expect(lastUrl).not.toContain("from=2026-12-14");
+  await app.waitFor("id:day-banner");
+  expect(app.texts().join()).toContain("正在查看 2026-12-15 的录入");
+});
+
+test("管理员「按某一天查看」：前一天 / 后一天 逐日切换并重新查询", async () => {
+  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
+  await loginManager(app);
+
+  const ymdToday = (() => {
+    const d = new Date();
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  })();
+  const ymdPrev = (() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  })();
+  const recReqs = () => app.requests().filter((r: any) => r.url.includes("/api/records"));
+
+  // day 默认今天 → 按「前一天」→ 昨天
+  const before = recReqs().length;
+  await app.press("id:day-prev");
+  await app.waitUntil(() => recReqs().length > before);
+  expect(recReqs().at(-1)!.url).toContain(`from=${ymdPrev}`);
+  expect(recReqs().at(-1)!.url).toContain(`to=${ymdPrev}`);
+  // 横幅显示前一天
+  await app.waitFor("id:day-banner");
+
+  // 再按「后一天」回到今天
+  const before2 = recReqs().length;
+  await app.press("id:day-next");
+  await app.waitUntil(() => recReqs().length > before2);
+  expect(recReqs().at(-1)!.url).toContain(`to=${ymdToday}`);
+});
+
+test("管理员「按某一天查看」可与年级筛选叠加（同一天 + 年级）", async () => {
+  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
+  await loginManager(app);
+
+  await app.clear("id:day-picker");
+  await app.type("id:day-picker", "2026-12-15");
+  await app.press("id:day-view");
+  await app.waitFor("id:day-banner");
+
+  await app.press("id:records-grade");
+  await app.press("role:option[一年级]");
+  const before = app.requests().filter((r: any) => r.url.includes("/api/records")).length;
+  await app.press("id:records-search");
+  await app.waitUntil(() => app.requests().filter((r: any) => r.url.includes("/api/records")).length > before);
+  const lastUrl = app.requests().filter((r: any) => r.url.includes("/api/records")).at(-1)!.url;
+  expect(lastUrl).toContain("from=2026-12-15");
+  expect(lastUrl).toContain("to=2026-12-15");
+  expect(lastUrl).toContain("grade_id=1");
+});
+
+test("管理员「按某一天查看」：切回「本周」后清除当天横幅", async () => {
+  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
+  await loginManager(app);
+
+  await app.clear("id:day-picker");
+  await app.type("id:day-picker", "2026-12-15");
+  await app.press("id:day-view");
+  await app.waitFor("id:day-banner");
+  expect(app.shows("id:day-banner")).toBe(true);
+
+  await app.press("id:quick-week");
+  await app.waitUntil(() => !app.shows("id:day-banner"));
+  expect(app.shows("id:day-banner")).toBe(false);
+});
+
+test("管理员「统计」：点「今天」按当天区间统计（from=to=今天）", async () => {
+  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
+  await loginManager(app);
+  await app.press("统计");
+  await app.waitFor("周/月统计");
+
+  const p = (n: number) => String(n).padStart(2, "0");
+  const d = new Date();
+  const today = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+
+  const statsReqs = () => app.requests().filter((r: any) => r.url.includes("/api/stats/summary"));
+  const before = statsReqs().length;
+  await app.press("id:stats-today");
+  await app.waitUntil(() => statsReqs().length > before);
+  const last = statsReqs().at(-1)!.url;
+  expect(last).toContain(`from=${today}`);
+  expect(last).toContain(`to=${today}`);
+});

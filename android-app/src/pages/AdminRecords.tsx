@@ -1,5 +1,5 @@
-import { signal, Text, View, Scroll } from "nsh";
-import { Btn, Card, DateField, Label, Picker, Segmented, TopBar, Empty } from "../ui/kit";
+import { signal, Text, View, Scroll, token } from "nsh";
+import { Btn, Card, DateField, Label, Picker, Segmented, TopBar, Empty, Icon } from "../ui/kit";
 import {
   getRecords,
   getGrades,
@@ -88,6 +88,9 @@ export function AdminRecordsPage() {
   const gradeId = signal("all");
   const classId = signal("all");
   const type = signal("all");
+  // 「查看某一天」：选一个日期，只看这一天（from = to = 该日）的全部录入
+  const day = signal(ymd(new Date()));
+  const viewingDay = signal(""); // 非空 = 正在按某一天查看
 
   const rows = signal<RecordRow[]>([]);
   const loading = signal(false);
@@ -139,10 +142,33 @@ export function AdminRecordsPage() {
     const now = new Date();
     from.set(kind === "week" ? ymd(mondayOf(now)) : ymd(now));
     to.set(ymd(now));
+    viewingDay.set("");
     search(true);
   }
 
   const isToday = () => from() === ymd(new Date()) && to() === ymd(new Date());
+
+  /** 按某一天查看：from = to = 选中的日期（只这一天） */
+  function viewDay(target?: string) {
+    const d = (target ?? day()).trim();
+    if (!d) return;
+    day.set(d);
+    from.set(d);
+    to.set(d);
+    viewingDay.set(d);
+    search(true);
+  }
+
+  /** 前一天 / 后一天：以当前所选日期为准前后移动一天 */
+  function shiftDay(delta: number) {
+    const parts = (day() || ymd(new Date())).split("-").map(Number);
+    const d = new Date(parts[0], (parts[1] || 1) - 1, parts[2] || 1);
+    d.setDate(d.getDate() + delta);
+    const next = ymd(d);
+    // 不允许选到未来
+    if (next > todayStr()) return;
+    viewDay(next);
+  }
 
   const gradeItems = () => [
     { value: "all", title: "全部年级" },
@@ -158,6 +184,32 @@ export function AdminRecordsPage() {
     <View class="flex-1 bg-background">
       <TopBar title="记录查询" subtitle="文明礼仪监督员管理员 · 只读" />
       <View class="px-4 pt-3 gap-3">
+        {/* 按某一天查看：选一天 → 只看这一天的全部录入 */}
+        <Card>
+          <View class="flex-row items-center justify-between">
+            <Label>按某一天查看</Label>
+            <View class="flex-row gap-2">
+              <Btn size="sm" variant="outline" onPress={() => shiftDay(-1)} testID="day-prev">前一天</Btn>
+              <Btn size="sm" variant="outline" onPress={() => shiftDay(1)} testID="day-next">后一天</Btn>
+            </View>
+          </View>
+          <View class="flex-row gap-3 items-end">
+            <View class="flex-1">
+              <DateField value={day()} max={todayStr()} onChange={(v) => day.set(v)} testID="day-picker" />
+            </View>
+            <Btn onPress={() => viewDay()} testID="day-view">查看这一天</Btn>
+          </View>
+          <If when={viewingDay()}>
+            <View class="flex-row items-center gap-1.5">
+              <Icon name="calendar" size={14} tint={token("primary")} />
+              <Text class="text-xs text-primary font-semibold" testID="day-banner">
+                正在查看 {viewingDay()} 的录入
+              </Text>
+            </View>
+          </If>
+          <Text class="text-xs text-muted-foreground">选一个日期，只看这一天（该日全部录入）</Text>
+        </Card>
+
         <Card>
           <View class="flex-row items-center justify-between">
             <Label>筛选</Label>

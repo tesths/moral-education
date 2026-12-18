@@ -100,6 +100,14 @@ export function AdminStatsPage() {
     run();
   }
 
+  /** 按某一天看统计：from = to = 今天 */
+  function viewToday() {
+    const t = todayStr();
+    from.set(t);
+    to.set(t);
+    run();
+  }
+
   const groups = (): StatGroup[] => {
     const d = data();
     if (!d) return [];
@@ -151,6 +159,7 @@ export function AdminStatsPage() {
           </View>
           <View class="flex-row gap-2">
             <Btn onPress={run} class="flex-1" testID="stats-run">{loading() ? "统计中…" : "统计"}</Btn>
+            <Btn variant="outline" onPress={viewToday} testID="stats-today">今天</Btn>
             <Btn variant="outline" onPress={resetWeek} testID="stats-reset">恢复本周</Btn>
           </View>
           <Text class="text-xs text-muted-foreground" testID="stats-range">

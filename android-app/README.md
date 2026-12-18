@@ -93,6 +93,8 @@ nsh run App.tsx --target android --device <serial>    # 热更新安装
 - **统计** `src/pages/AdminStats.tsx`：开始/结束日期（默认本周一~周日）+「统计」/「恢复本周」；按年级组展示班级排名（名次/班级/加分/扣分/净分），下方是「教师加减分排名（正/副班主任名下）」。
 - **只读**：没有任何提交 / 撤销入口；后端对其写接口全部 403。
 - 截图：`docs/v10-manager-login.png`、`docs/v10-manager-records.png`、`docs/v10-manager-stats.png`、`docs/v10-manager-records-dark.png`
+- **按某一天查看（v11）**：记录查询页顶部新增「按某一天查看」卡片 —— 用日期选择器选一天 → 点「查看这一天」只看**这一天**（请求 `from=该日&to=该日`）的全部录入；另有「前一天 / 后一天」逐日切换；选中后显示「正在查看 YYYY-MM-DD 的录入」横幅（切回今天/本周即清除）。可与年级/班级/类型筛选叠加。统计页也加了「今天」快捷（`from=to=今天` 的当日统计）。
+  截图：`docs/v11-manager-day-records.png`、`docs/v11-manager-day-viewed.png`、`docs/v11-manager-stats-today.png`
 
 ## 平板适配（响应式）
 - 断点：`tablet`≥600dp、`wide`≥900dp（`nsh.json` tailwind.breakpoints）。
