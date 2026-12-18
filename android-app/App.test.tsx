@@ -581,3 +581,227 @@ test("登录后有操作会重置空闲计时，不会中途退出", async () =>
   await app.clock!.runFor(21 * 60 * 1000);
   await app.waitFor("id:account");
 });
+
+// ============================================================
+// 文明礼仪监督员管理员（supervisor_manager）· 学生端只读账号
+// ============================================================
+
+const managerLoginBody = {
+  token: "mgr-token",
+  user: {
+    id: 88,
+    account: "mgr01",
+    name: "管理员甲",
+    role: "supervisor_manager",
+    grade_id: null,
+    class_id: null,
+    roleId: 2,
+    allRoles: [{ id: 2, role: "supervisor_manager", grade_id: null, class_id: null }],
+  },
+  roles: [{ id: 2, role: "supervisor_manager", grade_id: null, class_id: null }],
+  currentRoleId: 2,
+};
+
+// 管理员视角的全部记录（含其他监督员与他人记录）
+const allRecords = [
+  {
+    id: 9101,
+    class_id: 11,
+    class_name: "1班",
+    rule_item_id: 101,
+    rule_name: "走廊追逐",
+    category: "纪律",
+    type: "subtract",
+    score: -1,
+    reason: "走廊跑动",
+    recorder_user_id: 7,
+    recorder_name: "张三",
+    recorder_role: "student",
+    status: "active",
+    created_at: "2026-12-01 10:00:00",
+  },
+  {
+    id: 9102,
+    class_id: 21,
+    class_name: "1班",
+    rule_item_id: 102,
+    rule_name: "主动问好",
+    category: "礼仪",
+    type: "add",
+    score: 2,
+    reason: "见到老师主动问好",
+    recorder_user_id: 9,
+    recorder_name: "李四",
+    recorder_role: "student",
+    status: "active",
+    created_at: "2026-12-02 09:30:00",
+  },
+];
+
+const statsSummary = {
+  from: "2026-12-01",
+  to: "2026-12-07",
+  rows: [
+    { class_id: 11, class_name: "1班", grade_id: 1, grade_name: "一年级", add_total: 2, sub_total: 1, net_score: 1, rank: 1, record_count: 2 },
+    { class_id: 12, class_name: "2班", grade_id: 1, grade_name: "一年级", add_total: 0, sub_total: 3, net_score: -3, rank: 2, record_count: 1 },
+  ],
+  groups: [
+    {
+      grade_id: 1,
+      grade_name: "一年级",
+      rows: [
+        { class_id: 11, class_name: "1班", grade_id: 1, grade_name: "一年级", add_total: 2, sub_total: 1, net_score: 1, rank: 1, record_count: 2 },
+        { class_id: 12, class_name: "2班", grade_id: 1, grade_name: "一年级", add_total: 0, sub_total: 3, net_score: -3, rank: 2, record_count: 1 },
+      ],
+    },
+  ],
+  teacher_rows: [
+    {
+      teacher_id: 50, teacher_name: "王老师", teacher_role: "head_teacher", role_order: 0,
+      class_id: 11, class_name: "1班", grade_id: 1, grade_name: "一年级",
+      add_total: 1, sub_total: 0, net_score: 1, rank: 1,
+    },
+  ],
+};
+
+function managerNetwork(): Record<string, any> {
+  return {
+    ...network(),
+    "POST https://deyu-stage.dididigu.com/api/auth/login": { body: managerLoginBody },
+    "GET https://deyu-stage.dididigu.com/api/records?*": { body: allRecords },
+    "GET https://deyu-stage.dididigu.com/api/stats/summary?*": { body: statsSummary },
+  };
+}
+
+async function loginManager(app: any) {
+  await app.waitFor("id:account");
+  await app.type("id:account", "mgr01");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("记录查询");
+}
+
+test("管理员登录后进入只读「记录查询」页（不是录入页）", async () => {
+  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
+  await loginManager(app);
+
+  // 底部 Tab = 记录查询 / 统计；没有「录入」「我的」
+  expect(app.shows("记录查询")).toBe(true);
+  expect(app.shows("统计")).toBe(true);
+  expect(app.shows("录入")).toBe(false);
+  expect(app.shows("录入评分")).toBe(false);
+  // 没有提交按钮 / 没有撤销按钮
+  expect(app.shows("id:submit-btn")).toBe(false);
+  const undos = app.shows("label:撤销这条记录");
+  expect(undos).toBe(false);
+  // 能看到全校监督员的记录
+  await app.waitFor("走廊追逐");
+  expect(app.texts().join()).toContain("主动问好");
+  // 登录成功提示（不再提示“非监督员身份”）
+  expect(app.texts().join()).toContain("登录成功");
+});
+
+test("管理员「记录查询」：默认本周请求 /api/records，并可按年级筛选重新请求", async () => {
+  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
+  await loginManager(app);
+
+  const recReqs = () => app.requests().filter((r: any) => r.url.includes("/api/records"));
+  expect(recReqs().length).toBeGreaterThan(0);
+  const firstUrl = recReqs()[0].url;
+  expect(firstUrl).toContain("from=");
+  expect(firstUrl).toContain("to=");
+
+  // 选年级（下拉）→ 重新查询带 grade_id
+  const before = recReqs().length;
+  await app.press("id:records-grade");
+  await app.press("role:option[一年级]");
+  await app.press("id:records-search");
+  await app.waitUntil(() => recReqs().length > before);
+  expect(recReqs().at(-1)!.url).toContain("grade_id=1");
+
+  // 类型 Segmented：扣分
+  const before2 = recReqs().length;
+  await app.press("id:records-type-subtract");
+  await app.press("id:records-search");
+  await app.waitUntil(() => recReqs().length > before2);
+  expect(recReqs().at(-1)!.url).toContain("type=subtract");
+});
+
+test("管理员「统计」：能看到年级组排名与教师加减分排名", async () => {
+  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
+  await loginManager(app);
+
+  await app.press("统计");
+  await app.waitFor("周/月统计");
+  await app.waitFor("一年级排名");
+  const texts = app.texts().join();
+  expect(texts).toContain("1班");
+  expect(texts).toContain("教师加减分排名");
+  expect(texts).toContain("王老师");
+
+  const statsReqs = app.requests().filter((r: any) => r.url.includes("/api/stats/summary"));
+  expect(statsReqs.length).toBeGreaterThan(0);
+  expect(statsReqs[0].url).toContain("from=");
+  expect(statsReqs[0].url).toContain("to=");
+});
+
+test("管理员「统计」：改日期后按新区间查询（恢复本周可回到本周）", async () => {
+  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
+  await loginManager(app);
+  await app.press("统计");
+  await app.waitFor("周/月统计");
+
+  const statsReqs = () => app.requests().filter((r: any) => r.url.includes("/api/stats/summary"));
+  const before = statsReqs().length;
+  await app.clear("id:stats-from");
+  await app.type("id:stats-from", "2026-12-01");
+  await app.clear("id:stats-to");
+  await app.type("id:stats-to", "2026-12-07");
+  await app.press("id:stats-run");
+  await app.waitUntil(() => statsReqs().length > before);
+  expect(statsReqs().at(-1)!.url).toContain("from=2026-12-01");
+  expect(statsReqs().at(-1)!.url).toContain("to=2026-12-07");
+
+  // 恢复本周 → 再次查询
+  const before2 = statsReqs().length;
+  await app.press("id:stats-reset");
+  await app.waitUntil(() => statsReqs().length > before2);
+  expect(statsReqs().at(-1)!.url).not.toContain("from=2026-12-01");
+});
+
+test("管理员只读：没有录入入口，也不能提交 / 撤销（无写请求）", async () => {
+  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
+  await loginManager(app);
+
+  // 记录查询页没有提交按钮；统计页也没有
+  expect(app.shows("id:submit-btn")).toBe(false);
+  await app.press("统计");
+  await app.waitFor("周/月统计");
+  expect(app.shows("id:submit-btn")).toBe(false);
+
+  // 全程没有发出写请求
+  const writes = app.requests().filter((r: any) => r.method !== "GET");
+  expect(writes.filter((w: any) => !w.url.endsWith("/api/auth/login")).length).toBe(0);
+});
+
+test("监督员（student）登录后仍是「录入 / 我的」两 Tab（回归）", async () => {
+  const app = await open("./App.tsx", { platform: "macos", network: network() });
+  await app.waitFor("id:account");
+  await app.type("id:account", "s1001");
+  await app.type("id:password", "123456");
+  await app.keyboard.press("Enter");
+  await app.waitFor("录入评分");
+  expect(app.shows("录入")).toBe(true);
+  expect(app.shows("我的")).toBe(true);
+  expect(app.shows("统计")).toBe(false);
+});
+
+test("管理员同样受空闲 20 分钟自动退出（回到登录页）", async () => {
+  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork(), clock: {} });
+  await loginManager(app);
+  expect(app.shows("id:account")).toBe(false);
+
+  await app.clock!.runFor(21 * 60 * 1000);
+  await app.waitFor("id:account");
+  expect(app.storage()["deyu.token"]).toBeUndefined();
+});

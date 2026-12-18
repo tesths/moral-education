@@ -11,6 +11,7 @@
 - 录入评分：选年级 → 选班级（联动）→ 日期（默认今天，禁未来）→ 加/扣分 → 项目（模板或自定义）+ 分值（默认值可改）+ 理由；「添加一项」支持同班多条；底部常驻提交
 - 提交后保留年级/班级/日期，便于连续录入
 - 我的：本人提交记录列表，可撤销本人有效记录，可退出
+- **文明礼仪监督员管理员（supervisor_manager）只读视图**：同一登录页登录；登录后底部 Tab 变为「记录查询」「统计」，只能看不能改
 
 ## 目录
 ```
@@ -20,7 +21,7 @@ deyu-android/
 │   ├── api.ts           REST 客户端（登录/年级/班级/扣分项/记录/撤销）
 │   ├── store.ts         登录态 + Toast 的响应式状态
 │   ├── ui/kit.tsx       自建 styled 组件（Btn/Card/Field/Chip…）
-│   └── pages/           Login / Record / Mine
+│   └── pages/           Login / Record / Mine / AdminRecords / AdminStats
 ├── App.test.tsx         无头集成测试（stub 网络，验证登录→提交→撤销）
 ├── DESIGN.md            设计令牌 + 组件层 + 动效清单
 └── nsh.json             应用元数据 + 网络能力声明
@@ -81,6 +82,17 @@ nsh run App.tsx --target android --device <serial>    # 热更新安装
 | 角色 | 账号 | 密码 |
 |---|---|---|
 | 文明礼仪监督员 | s1001 | 123456 |
+
+（文明礼仪监督员管理员账号在网页后台「学生账号 → 账号类型：文明礼仪监督员管理员」创建。）
+
+## 文明礼仪监督员管理员（supervisor_manager · 只读，v10）
+
+- **登录**：同一登录页输入管理员账号即可（后端 Android `portal=student` 入口已放行 supervisor_manager）。
+- **Tab**：仅「记录查询」「统计」两个（无「录入」「我的」）；手机底部 Tab / 平板左侧 NavigationRail 复用同一套组件。
+- **记录查询** `src/pages/AdminRecords.tsx`：日期区间（默认本周）+ 年级 + 班级 + 类型（全部/扣分/加分）筛选；列表行与「我的」共用同一行布局，**没有撤销按钮**；支持滚动加载更多。
+- **统计** `src/pages/AdminStats.tsx`：开始/结束日期（默认本周一~周日）+「统计」/「恢复本周」；按年级组展示班级排名（名次/班级/加分/扣分/净分），下方是「教师加减分排名（正/副班主任名下）」。
+- **只读**：没有任何提交 / 撤销入口；后端对其写接口全部 403。
+- 截图：`docs/v10-manager-login.png`、`docs/v10-manager-records.png`、`docs/v10-manager-stats.png`、`docs/v10-manager-records-dark.png`
 
 ## 平板适配（响应式）
 - 断点：`tablet`≥600dp、`wide`≥900dp（`nsh.json` tailwind.breakpoints）。

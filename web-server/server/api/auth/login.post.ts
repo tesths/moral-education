@@ -41,7 +41,8 @@ export default defineEventHandler(async (event) => {
     class_id: user.class_id ?? null,
   })
 
-  if (portal === 'student' && current.role !== 'student') {
+  // Android 学生端入口：文明礼仪监督员（student）与只读的文明礼仪监督员管理员（supervisor_manager）均可登录
+  if (portal === 'student' && current.role !== 'student' && current.role !== 'supervisor_manager') {
     throw createError({ statusCode: 403, statusMessage: '本入口仅限文明礼仪监督员账号登录' })
   }
 

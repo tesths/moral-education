@@ -1664,6 +1664,22 @@ describe('E2E: 文明礼仪监督员管理员（supervisor_manager，学生账�
     expect(row.roles.some((r: any) => r.role === 'supervisor_manager' && r.grade_id == null && r.class_id == null)).toBe(true)
   })
 
+  it('Android 学生端入口（portal=student）也可登录 supervisor_manager 账号', async () => {
+    const r: any = await $fetch('/api/auth/login', { method: 'POST', body: { account: 'e2esupmgr', password: 'pw123', portal: 'student' } })
+    expect(r.token).toBeTruthy()
+    expect(r.user.role).toBe('supervisor_manager')
+    // 该 token 可正常读记录查询 / 统计（只读）
+    const recs: any[] = await $fetch('/api/records?limit=1', auth(r.token))
+    expect(Array.isArray(recs)).toBe(true)
+    const stats: any = await $fetch('/api/stats/summary?period=week', auth(r.token))
+    expect(Array.isArray(stats.rows)).toBe(true)
+  })
+
+  it('Android 学生端入口仍拒绝班主任/年级主任等非学生身份（403）', async () => {
+    await expect($fetch('/api/auth/login', { method: 'POST', body: { account: 'g1', password: '123456', portal: 'student' } }))
+      .rejects.toMatchObject({ statusCode: 403 })
+  })
+
   it('批量导入：中文角色别名「文明礼仪监督员管理员」可建 supervisor_manager 账号', async () => {
     const adminT = await login('admin', 'admin123')
     const r: any = await $fetch('/api/admin/import/users', {

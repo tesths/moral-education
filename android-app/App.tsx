@@ -15,56 +15,60 @@ import {
   setAutoLogoutHandler,
   type ToastMsg,
 } from "./src/store";
-import { clearSession } from "./src/api";
+import { clearSession, isSupervisorManager, type User } from "./src/api";
 import { Login } from "./src/pages/Login";
 import { RecordPage } from "./src/pages/Record";
 import { MinePage } from "./src/pages/Mine";
+import { AdminRecordsPage } from "./src/pages/AdminRecords";
+import { AdminStatsPage } from "./src/pages/AdminStats";
 
-type Tab = "record" | "mine";
+// 每套身份有自己的 Tab 集：学生（监督员）= 录入/我的；管理员 = 记录查询/统计（只读）。
+interface TabDef {
+  key: string;
+  label: string;
+  icon: IconName;
+}
 
-function BottomTab(props: { active: Tab; onPick: (t: Tab) => void }) {
-  const item = (tab: Tab, label: string, icon: IconName) => {
-    const on = () => props.active === tab;
-    return (
-      <Button
-        onPress={() => props.onPick(tab)}
-        class="flex-1 flex-col items-center justify-center pt-2 pb-1 gap-1 active:opacity-60"
-        accessibilityLabel={label}
-      >
-        <View class={`px-4 py-1 rounded-full ${on() ? "bg-primary/10" : "bg-transparent"}`}>
-          <Icon name={icon} size={22} tint={on() ? token("primary") : token("muted-foreground")} />
-        </View>
-        <Text class={`text-xs font-semibold ${on() ? "text-primary" : "text-muted-foreground"}`}>
-          {label}
-        </Text>
-      </Button>
-    );
-  };
+const STUDENT_TABS: TabDef[] = [
+  { key: "record", label: "录入", icon: "edit" },
+  { key: "mine", label: "我的", icon: "list" },
+];
+const MANAGER_TABS: TabDef[] = [
+  { key: "records", label: "记录查询", icon: "list" },
+  { key: "stats", label: "统计", icon: "trendingUp" },
+];
+
+function tabsFor(user: User | null | undefined): TabDef[] {
+  return isSupervisorManager(user) ? MANAGER_TABS : STUDENT_TABS;
+}
+
+function BottomTab(props: { tabs: TabDef[]; active: string; onPick: (t: string) => void }) {
   return (
     <View class="flex-row bg-background border-t border-border pt-1 pb-[env(safe-area-inset-bottom)]">
-      {item("record", "录入", "edit")}
-      {item("mine", "我的", "list")}
+      <Each of={props.tabs} key={(t) => t.key}>
+        {(t) => {
+          const on = () => props.active === t().key;
+          return (
+            <Button
+              onPress={() => props.onPick(t().key)}
+              class="flex-1 flex-col items-center justify-center pt-2 pb-1 gap-1 active:opacity-60"
+              accessibilityLabel={t().label}
+            >
+              <View class={`px-4 py-1 rounded-full ${on() ? "bg-primary/10" : "bg-transparent"}`}>
+                <Icon name={t().icon} size={22} tint={on() ? token("primary") : token("muted-foreground")} />
+              </View>
+              <Text class={`text-xs font-semibold ${on() ? "text-primary" : "text-muted-foreground"}`}>
+                {t().label}
+              </Text>
+            </Button>
+          );
+        }}
+      </Each>
     </View>
   );
 }
 
-function NavRail(props: { active: Tab; onPick: (t: Tab) => void; onLogout: () => void; userName?: string }) {
-  const item = (tab: Tab, label: string, icon: IconName) => {
-    const on = () => props.active === tab;
-    return (
-      <Button
-        onPress={() => props.onPick(tab)}
-        class="w-full flex-row items-center gap-3 px-4 py-3 rounded-full active:opacity-70"
-        classList={{ "bg-primary/10": on() }}
-        accessibilityLabel={label}
-      >
-        <Icon name={icon} size={22} tint={on() ? token("primary") : token("muted-foreground")} />
-        <Text class={`text-sm font-semibold ${on() ? "text-primary" : "text-muted-foreground"}`}>
-          {label}
-        </Text>
-      </Button>
-    );
-  };
+function NavRail(props: { tabs: TabDef[]; active: string; onPick: (t: string) => void; onLogout: () => void; userName?: string }) {
   return (
     <View class="w-56 bg-card border-r border-border pt-4 px-2 gap-1">
       <View class="flex-row items-center gap-2 px-3 pb-4">
@@ -78,8 +82,24 @@ function NavRail(props: { active: Tab; onPick: (t: Tab) => void; onLogout: () =>
           </Text>
         </View>
       </View>
-      {item("record", "录入", "edit")}
-      {item("mine", "我的", "list")}
+      <Each of={props.tabs} key={(t) => t.key}>
+        {(t) => {
+          const on = () => props.active === t().key;
+          return (
+            <Button
+              onPress={() => props.onPick(t().key)}
+              class="w-full flex-row items-center gap-3 px-4 py-3 rounded-full active:opacity-70"
+              classList={{ "bg-primary/10": on() }}
+              accessibilityLabel={t().label}
+            >
+              <Icon name={t().icon} size={22} tint={on() ? token("primary") : token("muted-foreground")} />
+              <Text class={`text-sm font-semibold ${on() ? "text-primary" : "text-muted-foreground"}`}>
+                {t().label}
+              </Text>
+            </Button>
+          );
+        }}
+      </Each>
       <View class="flex-1" />
       <Button
         onPress={props.onLogout}
@@ -130,14 +150,17 @@ function ToastHost(props: { bottom?: number }) {
 }
 
 function Main() {
-  const tab = signal<Tab>("record");
+  // 管理员（supervisor_manager）只读：Tab = 记录查询 / 统计；其余（监督员）= 录入 / 我的
+  const managerMode = () => isSupervisorManager(authUser());
+  const tabs = () => tabsFor(authUser());
+  const tab = signal<string>(managerMode() ? "records" : "record");
   const wide = () => windowSize().width >= 600;
 
   // Toast 距底高度：必须越过当前页的底部家具（录入页的提交条 / 底部 Tab 栏），
   // 否则 snacksbar 会盖住「提交」按钮。录入页提交条 ≈ 108dp（含安全区），
   // 手机底部 Tab 栏 ≈ 64dp；平板用侧栏导航，无底部 Tab。
   function toastBottom(): number {
-    const onRecord = tab() === "record";
+    const onRecord = tab() === "record" && !managerMode();
     const footer = onRecord ? 112 : 0; // 录入页提交条
     const tabBar = wide() ? 0 : 64; // 手机底部 Tab
     return footer + tabBar + 12;
@@ -154,19 +177,29 @@ function Main() {
     <View class="flex-1 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
       <View class={wide() ? "flex-1 flex-row" : "flex-1"}>
         <If when={wide()}>
-          <NavRail active={tab()} onPick={(t) => tab.set(t)} onLogout={logout} userName={authUser()?.name} />
+          <NavRail tabs={tabs()} active={tab()} onPick={(t) => tab.set(t)} onLogout={logout} userName={authUser()?.name} />
         </If>
         <View class="flex-1">
-          <If when={tab() === "record"}>
-            <RecordPage />
+          <If when={managerMode()}>
+            <If when={tab() === "records"}>
+              <AdminRecordsPage />
+            </If>
+            <If when={tab() === "stats"}>
+              <AdminStatsPage />
+            </If>
           </If>
-          <If when={tab() === "mine"}>
-            <MinePage onLogout={logout} />
+          <If when={!managerMode()}>
+            <If when={tab() === "record"}>
+              <RecordPage />
+            </If>
+            <If when={tab() === "mine"}>
+              <MinePage onLogout={logout} />
+            </If>
           </If>
         </View>
       </View>
       <If when={!wide()}>
-        <BottomTab active={tab()} onPick={(t) => tab.set(t)} />
+        <BottomTab tabs={tabs()} active={tab()} onPick={(t) => tab.set(t)} />
       </If>
       <ToastHost bottom={toastBottom()} />
     </View>

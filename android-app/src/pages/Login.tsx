@@ -28,11 +28,12 @@ export function Login(props: { onDone: () => void }) {
     busy.set(true);
     try {
       const res = await login(account().trim(), password(), base().trim() || DEFAULT_BASE_URL);
-      if (res.user.role !== "student") {
+      if (res.user.role === "student" || res.user.role === "supervisor_manager") {
+        // 学生端两类账号：文明礼仪监督员（录入）/ 文明礼仪监督员管理员（只读查看）
+        toast("success", "登录成功");
+      } else {
         // 允许登录，但提示：本客户端主要为监督员设计
         toast("info", "已登录（非监督员身份）");
-      } else {
-        toast("success", "登录成功");
       }
       setUser(res.user);
       props.onDone();
@@ -57,6 +58,7 @@ export function Login(props: { onDone: () => void }) {
           <View class="items-center gap-1">
             <Text class="text-2xl font-bold text-foreground">德育监督</Text>
             <Text class="text-sm text-muted-foreground">文明礼仪监督员 · 手机打分</Text>
+            <Text class="text-xs text-muted-foreground">监督员管理员账号也可登录（只读查看记录与统计）</Text>
           </View>
         </View>
 

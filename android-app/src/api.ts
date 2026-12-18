@@ -19,7 +19,8 @@ export type Role =
   | "grade_director"
   | "head_teacher"
   | "deputy_head_teacher"
-  | "student";
+  | "student"
+  | "supervisor_manager";
 
 export interface RoleInfo {
   id: number;
@@ -273,9 +274,66 @@ export function voidRecord(id: number): Promise<{ ok: boolean }> {
   return request<{ ok: boolean }>(`/api/records/${id}/void`, { method: "POST" });
 }
 
+// ---- 统计（文明礼仪监督员管理员只读查看）----
+export interface StatRow {
+  class_id: number;
+  class_name: string;
+  grade_id: number;
+  grade_name: string;
+  add_total: number;
+  sub_total: number;
+  net_score: number;
+  rank: number;
+  record_count?: number;
+}
+export interface StatGroup {
+  grade_id: number;
+  grade_name: string;
+  rows: StatRow[];
+}
+export interface TeacherStatRow {
+  teacher_id: number;
+  teacher_name: string;
+  teacher_role: "head_teacher" | "deputy_head_teacher" | string;
+  role_order?: number;
+  class_id: number;
+  class_name: string;
+  grade_id: number;
+  grade_name: string;
+  add_total: number;
+  sub_total: number;
+  net_score: number;
+  rank: number;
+}
+export interface StatsSummary {
+  from: string;
+  to: string;
+  rows: StatRow[];
+  groups: StatGroup[];
+  teacher_rows: TeacherStatRow[];
+}
+export interface StatsQuery {
+  from?: string;
+  to?: string;
+  period?: "week" | "month";
+}
+export function getStatsSummary(q: StatsQuery = {}): Promise<StatsSummary> {
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(q)) {
+    if (v !== undefined && v !== null && v !== "") parts.push(`${k}=${encodeURIComponent(String(v))}`);
+  }
+  const qs = parts.length ? `?${parts.join("&")}` : "";
+  return request<StatsSummary>("/api/stats/summary" + qs);
+}
+
 // --- helpers ---
 export function isSupervisor(user: User | null): boolean {
   return user?.role === "student";
+}
+
+/** 文明礼仪监督员管理员（只读：可看记录查询 / 统计，不能录入） */
+export function isSupervisorManager(user: User | null | undefined): boolean {
+  return user?.role === "supervisor_manager";
 }
 
 // Today's date as YYYY-MM-DD in local time.
