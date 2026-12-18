@@ -11,7 +11,7 @@
 - 录入评分：选年级 → 选班级（联动）→ 日期（默认今天，禁未来）→ 加/扣分 → 项目（模板或自定义）+ 分值（默认值可改）+ 理由；「添加一项」支持同班多条；底部常驻提交
 - 提交后保留年级/班级/日期，便于连续录入
 - 我的：本人提交记录列表，可撤销本人有效记录，可退出
-- **文明礼仪监督员管理员（supervisor_manager）只读视图**：同一登录页登录；登录后底部 Tab 变为「记录查询」「统计」，只能看不能改
+- **文明礼仪监督员管理员（supervisor_manager）只读视图**：同一登录页登录；登录后只有一个「记录查询」单页（无 Tab、无统计），只看文明礼仪监督员的扣分
 
 ## 目录
 ```
@@ -21,7 +21,7 @@ deyu-android/
 │   ├── api.ts           REST 客户端（登录/年级/班级/扣分项/记录/撤销）
 │   ├── store.ts         登录态 + Toast 的响应式状态
 │   ├── ui/kit.tsx       自建 styled 组件（Btn/Card/Field/Chip…）
-│   └── pages/           Login / Record / Mine / AdminRecords / AdminStats
+│   └── pages/           Login / Record / Mine / AdminRecords
 ├── App.test.tsx         无头集成测试（stub 网络，验证登录→提交→撤销）
 ├── DESIGN.md            设计令牌 + 组件层 + 动效清单
 └── nsh.json             应用元数据 + 网络能力声明
@@ -85,16 +85,16 @@ nsh run App.tsx --target android --device <serial>    # 热更新安装
 
 （文明礼仪监督员管理员账号在网页后台「学生账号 → 账号类型：文明礼仪监督员管理员」创建。）
 
-## 文明礼仪监督员管理员（supervisor_manager · 只读，v10）
+## 文明礼仪监督员管理员（supervisor_manager · 只读「记录查询」单页，v12）
 
 - **登录**：同一登录页输入管理员账号即可（后端 Android `portal=student` 入口已放行 supervisor_manager）。
-- **Tab**：仅「记录查询」「统计」两个（无「录入」「我的」）；手机底部 Tab / 平板左侧 NavigationRail 复用同一套组件。
-- **记录查询** `src/pages/AdminRecords.tsx`：日期区间（默认本周）+ 年级 + 班级 + 类型（全部/扣分/加分）筛选；列表行与「我的」共用同一行布局，**没有撤销按钮**；支持滚动加载更多。
-- **统计** `src/pages/AdminStats.tsx`：开始/结束日期（默认本周一~周日）+「统计」/「恢复本周」；按年级组展示班级排名（名次/班级/加分/扣分/净分），下方是「教师加减分排名（正/副班主任名下）」。
+- **只要一个页面**：登录后直接是「记录查询」单页（**无 Tab 栏、无统计、无录入/我的**）。TopBar 右侧有退出登录图标。
+- **只看文明礼仪监督员的扣分**：请求固定带 `type=subtract` + `recorder_role=student`（后端 `/api/records` 新增 `recorder_role` 过滤）；前端再兜底过滤 `type==='subtract' && recorder_role==='student'`。不显示加分、不显示年级主任/德育主任的扣分。
+- **按某一天查看**：顶部一行日期控制 —— 「前一天」/ DateField(默认今天) / 「后一天」；下面「查看这一天」+「今天」。选某天点「查看这一天」→ `from=to=该日` 查询当天；标题行显示「YYYY-MM-DD 的扣分 · 共 N 条」+「合计 -X 分」。
+- **尽量一屏展示**：顶部控制区压到两行（日期行 + 按钮行），记录行改成紧凑单行（时间 / 项目 + 班级 / 录入人·分类·理由 / 扣分），一屏约可看 9 条以上；滚动加载更多。
 - **只读**：没有任何提交 / 撤销入口；后端对其写接口全部 403。
-- 截图：`docs/v10-manager-login.png`、`docs/v10-manager-records.png`、`docs/v10-manager-stats.png`、`docs/v10-manager-records-dark.png`
-- **按某一天查看（v11）**：记录查询页顶部新增「按某一天查看」卡片 —— 用日期选择器选一天 → 点「查看这一天」只看**这一天**（请求 `from=该日&to=该日`）的全部录入；另有「前一天 / 后一天」逐日切换；选中后显示「正在查看 YYYY-MM-DD 的录入」横幅（切回今天/本周即清除）。可与年级/班级/类型筛选叠加。统计页也加了「今天」快捷（`from=to=今天` 的当日统计）。
-  截图：`docs/v11-manager-day-records.png`、`docs/v11-manager-day-viewed.png`、`docs/v11-manager-stats-today.png`
+- 截图：`docs/v12-manager-records.png`、`docs/v12-manager-records-dark.png`
+- 历史：v10 曾做 记录查询 / 统计 两 Tab（`AdminStats.tsx` 已于 v12 删除）；v11 的「按某一天查看」并入 v12 的同一页。
 
 ## 平板适配（响应式）
 - 断点：`tablet`≥600dp、`wide`≥900dp（`nsh.json` tailwind.breakpoints）。

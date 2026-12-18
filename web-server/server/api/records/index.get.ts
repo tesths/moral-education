@@ -35,12 +35,15 @@ export default defineEventHandler(async (event) => {
   const class_id = q.class_id as string | undefined
   const student_id = q.student_id as string | undefined
   const type = q.type as string | undefined
+  // 按录入人角色过滤（如 recorder_role=student = 只看文明礼仪监督员录入的记录）；安卓端只读查询使用
+  const recorder_role = q.recorder_role as string | undefined
   if (from) { where.push('date(r.created_at) >= date(?)'); params.push(from) }
   if (to) { where.push('date(r.created_at) <= date(?)'); params.push(to) }
   if (grade_id && grade_id !== 'all') { where.push('c.grade_id=?'); params.push(Number(grade_id)) }
   if (class_id) { where.push('r.class_id=?'); params.push(Number(class_id)) }
   if (student_id) { where.push('r.student_id=?'); params.push(Number(student_id)) }
   if (type) { where.push('r.type=?'); params.push(type) }
+  if (recorder_role && recorder_role !== 'all') { where.push('u.role=?'); params.push(recorder_role) }
 
   // 分页：默认 500 条；前端「加载更多」可逐页取更早记录，防止历史记录无法撤销
   const rawLimit = Number(q.limit)

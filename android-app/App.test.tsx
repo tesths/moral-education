@@ -583,7 +583,7 @@ test("登录后有操作会重置空闲计时，不会中途退出", async () =>
 });
 
 // ============================================================
-// 文明礼仪监督员管理员（supervisor_manager）· 学生端只读账号
+// 文明礼仪监督员管理员（supervisor_manager）· 安卓端只读「记录查询」单页
 // ============================================================
 
 const managerLoginBody = {
@@ -602,7 +602,8 @@ const managerLoginBody = {
   currentRoleId: 2,
 };
 
-// 管理员视角的全部记录（含其他监督员与他人记录）
+// 混合记录：页面只应显示「文明礼仪监督员（student）的扣分」——
+// 应显示 9101；不应显示 9102（student 的加分）与 9103（德育主任的扣分）。
 const allRecords = [
   {
     id: 9101,
@@ -618,7 +619,7 @@ const allRecords = [
     recorder_name: "张三",
     recorder_role: "student",
     status: "active",
-    created_at: "2026-12-01 10:00:00",
+    created_at: "2026-12-15 10:00:00",
   },
   {
     id: 9102,
@@ -634,42 +635,31 @@ const allRecords = [
     recorder_name: "李四",
     recorder_role: "student",
     status: "active",
-    created_at: "2026-12-02 09:30:00",
+    created_at: "2026-12-15 09:30:00",
+  },
+  {
+    id: 9103,
+    class_id: 11,
+    class_name: "1班",
+    rule_item_id: 101,
+    rule_name: "德育主任扣分",
+    category: "纪律",
+    type: "subtract",
+    score: -1,
+    reason: "德育主任检查",
+    recorder_user_id: 20,
+    recorder_name: "王德育",
+    recorder_role: "moral_director",
+    status: "active",
+    created_at: "2026-12-15 11:00:00",
   },
 ];
-
-const statsSummary = {
-  from: "2026-12-01",
-  to: "2026-12-07",
-  rows: [
-    { class_id: 11, class_name: "1班", grade_id: 1, grade_name: "一年级", add_total: 2, sub_total: 1, net_score: 1, rank: 1, record_count: 2 },
-    { class_id: 12, class_name: "2班", grade_id: 1, grade_name: "一年级", add_total: 0, sub_total: 3, net_score: -3, rank: 2, record_count: 1 },
-  ],
-  groups: [
-    {
-      grade_id: 1,
-      grade_name: "一年级",
-      rows: [
-        { class_id: 11, class_name: "1班", grade_id: 1, grade_name: "一年级", add_total: 2, sub_total: 1, net_score: 1, rank: 1, record_count: 2 },
-        { class_id: 12, class_name: "2班", grade_id: 1, grade_name: "一年级", add_total: 0, sub_total: 3, net_score: -3, rank: 2, record_count: 1 },
-      ],
-    },
-  ],
-  teacher_rows: [
-    {
-      teacher_id: 50, teacher_name: "王老师", teacher_role: "head_teacher", role_order: 0,
-      class_id: 11, class_name: "1班", grade_id: 1, grade_name: "一年级",
-      add_total: 1, sub_total: 0, net_score: 1, rank: 1,
-    },
-  ],
-};
 
 function managerNetwork(): Record<string, any> {
   return {
     ...network(),
     "POST https://deyu-stage.dididigu.com/api/auth/login": { body: managerLoginBody },
     "GET https://deyu-stage.dididigu.com/api/records?*": { body: allRecords },
-    "GET https://deyu-stage.dididigu.com/api/stats/summary?*": { body: statsSummary },
   };
 }
 
@@ -681,105 +671,127 @@ async function loginManager(app: any) {
   await app.waitFor("记录查询");
 }
 
-test("管理员登录后进入只读「记录查询」页（不是录入页）", async () => {
+function ymdOf(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+test("管理员登录后只有一个「记录查询」页（无统计、无 Tab 栏、无录入入口）", async () => {
   const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
   await loginManager(app);
 
-  // 底部 Tab = 记录查询 / 统计；没有「录入」「我的」
+  // 单页：标题 + 副标题「文明礼仪监督员 · 扣分」；没有「统计」、没有「录入」「我的」
   expect(app.shows("记录查询")).toBe(true);
-  expect(app.shows("统计")).toBe(true);
+  expect(app.shows("文明礼仪监督员 · 扣分")).toBe(true);
+  expect(app.shows("统计")).toBe(false);
   expect(app.shows("录入")).toBe(false);
+  expect(app.shows("我的")).toBe(false);
   expect(app.shows("录入评分")).toBe(false);
-  // 没有提交按钮 / 没有撤销按钮
+  // 只读：没有提交按钮 / 没有撤销按钮
   expect(app.shows("id:submit-btn")).toBe(false);
-  const undos = app.shows("label:撤销这条记录");
-  expect(undos).toBe(false);
-  // 能看到全校监督员的记录
-  await app.waitFor("走廊追逐");
-  expect(app.texts().join()).toContain("主动问好");
-  // 登录成功提示（不再提示“非监督员身份”）
+  expect(app.shows("label:撤销这条记录")).toBe(false);
+  // 登录成功提示
   expect(app.texts().join()).toContain("登录成功");
 });
 
-test("管理员「记录查询」：默认本周请求 /api/records，并可按年级筛选重新请求", async () => {
+test("管理员记录查询：请求固定带 type=subtract + recorder_role=student，且 from=to=今天", async () => {
   const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
   await loginManager(app);
 
   const recReqs = () => app.requests().filter((r: any) => r.url.includes("/api/records"));
   expect(recReqs().length).toBeGreaterThan(0);
-  const firstUrl = recReqs()[0].url;
-  expect(firstUrl).toContain("from=");
-  expect(firstUrl).toContain("to=");
-
-  // 选年级（下拉）→ 重新查询带 grade_id
-  const before = recReqs().length;
-  await app.press("id:records-grade");
-  await app.press("role:option[一年级]");
-  await app.press("id:records-search");
-  await app.waitUntil(() => recReqs().length > before);
-  expect(recReqs().at(-1)!.url).toContain("grade_id=1");
-
-  // 类型 Segmented：扣分
-  const before2 = recReqs().length;
-  await app.press("id:records-type-subtract");
-  await app.press("id:records-search");
-  await app.waitUntil(() => recReqs().length > before2);
-  expect(recReqs().at(-1)!.url).toContain("type=subtract");
+  const url = recReqs()[0].url;
+  const today = ymdOf(new Date());
+  expect(url).toContain("type=subtract");
+  expect(url).toContain("recorder_role=student");
+  expect(url).toContain(`from=${today}`);
+  expect(url).toContain(`to=${today}`);
 });
 
-test("管理员「统计」：能看到年级组排名与教师加减分排名", async () => {
+test("管理员记录查询：只显示文明礼仪监督员的扣分（不含加分、不含其他角色扣分）", async () => {
   const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
   await loginManager(app);
 
-  await app.press("统计");
-  await app.waitFor("周/月统计");
-  await app.waitFor("一年级排名");
+  await app.waitFor("走廊追逐"); // student 的扣分 → 显示
   const texts = app.texts().join();
-  expect(texts).toContain("1班");
-  expect(texts).toContain("教师加减分排名");
-  expect(texts).toContain("王老师");
-
-  const statsReqs = app.requests().filter((r: any) => r.url.includes("/api/stats/summary"));
-  expect(statsReqs.length).toBeGreaterThan(0);
-  expect(statsReqs[0].url).toContain("from=");
-  expect(statsReqs[0].url).toContain("to=");
+  expect(texts).toContain("走廊追逐");
+  expect(texts).not.toContain("主动问好"); // student 的加分 → 不显示
+  expect(texts).not.toContain("德育主任扣分"); // 其他角色的扣分 → 不显示
+  // 汇总：共 1 条 / 合计 -1 分
+  expect(texts).toContain("共 1 条");
+  expect(texts).toContain("合计 -1 分");
 });
 
-test("管理员「统计」：改日期后按新区间查询（恢复本周可回到本周）", async () => {
+test("管理员「按某一天查看」：选 2026-12-15 → from=to=2026-12-15，横幅显示当天", async () => {
   const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
   await loginManager(app);
-  await app.press("统计");
-  await app.waitFor("周/月统计");
 
-  const statsReqs = () => app.requests().filter((r: any) => r.url.includes("/api/stats/summary"));
-  const before = statsReqs().length;
-  await app.clear("id:stats-from");
-  await app.type("id:stats-from", "2026-12-01");
-  await app.clear("id:stats-to");
-  await app.type("id:stats-to", "2026-12-07");
-  await app.press("id:stats-run");
-  await app.waitUntil(() => statsReqs().length > before);
-  expect(statsReqs().at(-1)!.url).toContain("from=2026-12-01");
-  expect(statsReqs().at(-1)!.url).toContain("to=2026-12-07");
+  const recReqs = () => app.requests().filter((r: any) => r.url.includes("/api/records"));
+  const before = recReqs().length;
 
-  // 恢复本周 → 再次查询
-  const before2 = statsReqs().length;
-  await app.press("id:stats-reset");
-  await app.waitUntil(() => statsReqs().length > before2);
-  expect(statsReqs().at(-1)!.url).not.toContain("from=2026-12-01");
+  await app.clear("id:day-picker");
+  await app.type("id:day-picker", "2026-12-15");
+  await app.press("id:day-view");
+  await app.waitUntil(() => recReqs().length > before);
+
+  const lastUrl = recReqs().at(-1)!.url;
+  expect(lastUrl).toContain("from=2026-12-15");
+  expect(lastUrl).toContain("to=2026-12-15");
+  expect(lastUrl).toContain("type=subtract");
+  expect(lastUrl).toContain("recorder_role=student");
+  await app.waitFor("id:day-banner");
+  expect(app.texts().join()).toContain("2026-12-15 的扣分");
+});
+
+test("管理员「按某一天查看」：前一天 / 后一天 逐日切换并重新查询", async () => {
+  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
+  await loginManager(app);
+
+  const today = ymdOf(new Date());
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  const yesterday = ymdOf(d);
+  const recReqs = () => app.requests().filter((r: any) => r.url.includes("/api/records"));
+
+  const before = recReqs().length;
+  await app.press("id:day-prev");
+  await app.waitUntil(() => recReqs().length > before);
+  expect(recReqs().at(-1)!.url).toContain(`from=${yesterday}`);
+  expect(recReqs().at(-1)!.url).toContain(`to=${yesterday}`);
+  await app.waitFor("id:day-banner");
+  expect(app.texts().join()).toContain(`${yesterday} 的扣分`);
+
+  const before2 = recReqs().length;
+  await app.press("id:day-next");
+  await app.waitUntil(() => recReqs().length > before2);
+  expect(recReqs().at(-1)!.url).toContain(`to=${today}`);
+});
+
+test("管理员「按某一天查看」：点「今天」回到今天", async () => {
+  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
+  await loginManager(app);
+
+  await app.clear("id:day-picker");
+  await app.type("id:day-picker", "2026-12-15");
+  await app.press("id:day-view");
+  await app.waitFor("id:day-banner");
+
+  const today = ymdOf(new Date());
+  const recReqs = () => app.requests().filter((r: any) => r.url.includes("/api/records"));
+  const before = recReqs().length;
+  await app.press("id:day-today");
+  await app.waitUntil(() => recReqs().length > before);
+  expect(recReqs().at(-1)!.url).toContain(`from=${today}`);
+  expect(recReqs().at(-1)!.url).toContain(`to=${today}`);
+  expect(app.texts().join()).toContain(`${today} 的扣分`);
 });
 
 test("管理员只读：没有录入入口，也不能提交 / 撤销（无写请求）", async () => {
   const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
   await loginManager(app);
 
-  // 记录查询页没有提交按钮；统计页也没有
   expect(app.shows("id:submit-btn")).toBe(false);
-  await app.press("统计");
-  await app.waitFor("周/月统计");
-  expect(app.shows("id:submit-btn")).toBe(false);
-
-  // 全程没有发出写请求
+  // 全程没有发出写请求（登录除外）
   const writes = app.requests().filter((r: any) => r.method !== "GET");
   expect(writes.filter((w: any) => !w.url.endsWith("/api/auth/login")).length).toBe(0);
 });
@@ -804,116 +816,4 @@ test("管理员同样受空闲 20 分钟自动退出（回到登录页）", asyn
   await app.clock!.runFor(21 * 60 * 1000);
   await app.waitFor("id:account");
   expect(app.storage()["deyu.token"]).toBeUndefined();
-});
-
-// ============================================================
-// 文明礼仪监督员管理员 · 「按某一天查看」（查看具体某一天的录入）
-// ============================================================
-
-test("管理员「按某一天查看」：选 2026-12-15 → /api/records 的 from/to 都是这一天，页面显示当天横幅", async () => {
-  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
-  await loginManager(app);
-
-  const recReqs = () => app.requests().filter((r: any) => r.url.includes("/api/records"));
-  const before = recReqs().length;
-
-  await app.clear("id:day-picker");
-  await app.type("id:day-picker", "2026-12-15");
-  await app.press("id:day-view");
-  await app.waitUntil(() => recReqs().length > before);
-
-  const lastUrl = recReqs().at(-1)!.url;
-  expect(lastUrl).toContain("from=2026-12-15");
-  expect(lastUrl).toContain("to=2026-12-15");
-  // 只按这一天：不再带 周区间 的旧日期
-  expect(lastUrl).not.toContain("from=2026-12-14");
-  await app.waitFor("id:day-banner");
-  expect(app.texts().join()).toContain("正在查看 2026-12-15 的录入");
-});
-
-test("管理员「按某一天查看」：前一天 / 后一天 逐日切换并重新查询", async () => {
-  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
-  await loginManager(app);
-
-  const ymdToday = (() => {
-    const d = new Date();
-    const p = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-  })();
-  const ymdPrev = (() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 1);
-    const p = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-  })();
-  const recReqs = () => app.requests().filter((r: any) => r.url.includes("/api/records"));
-
-  // day 默认今天 → 按「前一天」→ 昨天
-  const before = recReqs().length;
-  await app.press("id:day-prev");
-  await app.waitUntil(() => recReqs().length > before);
-  expect(recReqs().at(-1)!.url).toContain(`from=${ymdPrev}`);
-  expect(recReqs().at(-1)!.url).toContain(`to=${ymdPrev}`);
-  // 横幅显示前一天
-  await app.waitFor("id:day-banner");
-
-  // 再按「后一天」回到今天
-  const before2 = recReqs().length;
-  await app.press("id:day-next");
-  await app.waitUntil(() => recReqs().length > before2);
-  expect(recReqs().at(-1)!.url).toContain(`to=${ymdToday}`);
-});
-
-test("管理员「按某一天查看」可与年级筛选叠加（同一天 + 年级）", async () => {
-  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
-  await loginManager(app);
-
-  await app.clear("id:day-picker");
-  await app.type("id:day-picker", "2026-12-15");
-  await app.press("id:day-view");
-  await app.waitFor("id:day-banner");
-
-  await app.press("id:records-grade");
-  await app.press("role:option[一年级]");
-  const before = app.requests().filter((r: any) => r.url.includes("/api/records")).length;
-  await app.press("id:records-search");
-  await app.waitUntil(() => app.requests().filter((r: any) => r.url.includes("/api/records")).length > before);
-  const lastUrl = app.requests().filter((r: any) => r.url.includes("/api/records")).at(-1)!.url;
-  expect(lastUrl).toContain("from=2026-12-15");
-  expect(lastUrl).toContain("to=2026-12-15");
-  expect(lastUrl).toContain("grade_id=1");
-});
-
-test("管理员「按某一天查看」：切回「本周」后清除当天横幅", async () => {
-  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
-  await loginManager(app);
-
-  await app.clear("id:day-picker");
-  await app.type("id:day-picker", "2026-12-15");
-  await app.press("id:day-view");
-  await app.waitFor("id:day-banner");
-  expect(app.shows("id:day-banner")).toBe(true);
-
-  await app.press("id:quick-week");
-  await app.waitUntil(() => !app.shows("id:day-banner"));
-  expect(app.shows("id:day-banner")).toBe(false);
-});
-
-test("管理员「统计」：点「今天」按当天区间统计（from=to=今天）", async () => {
-  const app = await open("./App.tsx", { platform: "macos", network: managerNetwork() });
-  await loginManager(app);
-  await app.press("统计");
-  await app.waitFor("周/月统计");
-
-  const p = (n: number) => String(n).padStart(2, "0");
-  const d = new Date();
-  const today = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-
-  const statsReqs = () => app.requests().filter((r: any) => r.url.includes("/api/stats/summary"));
-  const before = statsReqs().length;
-  await app.press("id:stats-today");
-  await app.waitUntil(() => statsReqs().length > before);
-  const last = statsReqs().at(-1)!.url;
-  expect(last).toContain(`from=${today}`);
-  expect(last).toContain(`to=${today}`);
 });

@@ -15,14 +15,14 @@ import {
   setAutoLogoutHandler,
   type ToastMsg,
 } from "./src/store";
-import { clearSession, isSupervisorManager, type User } from "./src/api";
+import { clearSession, isSupervisorManager } from "./src/api";
 import { Login } from "./src/pages/Login";
 import { RecordPage } from "./src/pages/Record";
 import { MinePage } from "./src/pages/Mine";
 import { AdminRecordsPage } from "./src/pages/AdminRecords";
-import { AdminStatsPage } from "./src/pages/AdminStats";
 
-// 每套身份有自己的 Tab 集：学生（监督员）= 录入/我的；管理员 = 记录查询/统计（只读）。
+// 监督员（student）的 Tab 集：录入 / 我的。
+// 文明礼仪监督员管理员（supervisor_manager）只有一个「记录查询」页（单页，无 Tab）。
 interface TabDef {
   key: string;
   label: string;
@@ -33,14 +33,6 @@ const STUDENT_TABS: TabDef[] = [
   { key: "record", label: "录入", icon: "edit" },
   { key: "mine", label: "我的", icon: "list" },
 ];
-const MANAGER_TABS: TabDef[] = [
-  { key: "records", label: "记录查询", icon: "list" },
-  { key: "stats", label: "统计", icon: "trendingUp" },
-];
-
-function tabsFor(user: User | null | undefined): TabDef[] {
-  return isSupervisorManager(user) ? MANAGER_TABS : STUDENT_TABS;
-}
 
 function BottomTab(props: { tabs: TabDef[]; active: string; onPick: (t: string) => void }) {
   return (
@@ -150,17 +142,17 @@ function ToastHost(props: { bottom?: number }) {
 }
 
 function Main() {
-  // 管理员（supervisor_manager）只读：Tab = 记录查询 / 统计；其余（监督员）= 录入 / 我的
+  // 文明礼仪监督员管理员（supervisor_manager）只读：只有一个「记录查询」页（无 Tab 栏 / 无统计）。
   const managerMode = () => isSupervisorManager(authUser());
-  const tabs = () => tabsFor(authUser());
-  const tab = signal<string>(managerMode() ? "records" : "record");
+  const tab = signal<string>("record");
   const wide = () => windowSize().width >= 600;
 
   // Toast 距底高度：必须越过当前页的底部家具（录入页的提交条 / 底部 Tab 栏），
   // 否则 snacksbar 会盖住「提交」按钮。录入页提交条 ≈ 108dp（含安全区），
   // 手机底部 Tab 栏 ≈ 64dp；平板用侧栏导航，无底部 Tab。
   function toastBottom(): number {
-    const onRecord = tab() === "record" && !managerMode();
+    if (managerMode()) return 16; // 管理员单页：无 Tab 栏、无提交条
+    const onRecord = tab() === "record";
     const footer = onRecord ? 112 : 0; // 录入页提交条
     const tabBar = wide() ? 0 : 64; // 手机底部 Tab
     return footer + tabBar + 12;
@@ -175,31 +167,26 @@ function Main() {
 
   return (
     <View class="flex-1 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
-      <View class={wide() ? "flex-1 flex-row" : "flex-1"}>
-        <If when={wide()}>
-          <NavRail tabs={tabs()} active={tab()} onPick={(t) => tab.set(t)} onLogout={logout} userName={authUser()?.name} />
-        </If>
-        <View class="flex-1">
-          <If when={managerMode()}>
-            <If when={tab() === "records"}>
-              <AdminRecordsPage />
-            </If>
-            <If when={tab() === "stats"}>
-              <AdminStatsPage />
-            </If>
+      <If when={managerMode()}>
+        <AdminRecordsPage onLogout={logout} />
+      </If>
+      <If when={!managerMode()}>
+        <View class={wide() ? "flex-1 flex-row" : "flex-1"}>
+          <If when={wide()}>
+            <NavRail tabs={STUDENT_TABS} active={tab()} onPick={(t) => tab.set(t)} onLogout={logout} userName={authUser()?.name} />
           </If>
-          <If when={!managerMode()}>
+          <View class="flex-1">
             <If when={tab() === "record"}>
               <RecordPage />
             </If>
             <If when={tab() === "mine"}>
               <MinePage onLogout={logout} />
             </If>
-          </If>
+          </View>
         </View>
-      </View>
-      <If when={!wide()}>
-        <BottomTab tabs={tabs()} active={tab()} onPick={(t) => tab.set(t)} />
+      </If>
+      <If when={!wide() && !managerMode()}>
+        <BottomTab tabs={STUDENT_TABS} active={tab()} onPick={(t) => tab.set(t)} />
       </If>
       <ToastHost bottom={toastBottom()} />
     </View>

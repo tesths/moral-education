@@ -1619,6 +1619,27 @@ describe('E2E: 文明礼仪监督员管理员（supervisor_manager，学生账�
     expect(byType.every((r: any) => r.type === 'subtract')).toBe(true)
   })
 
+  it('recorder_role=student：只看文明礼仪监督员录入的记录；叠加 type=subtract 只看其扣分', async () => {
+    const adminT = await login('admin', 'admin123')
+    // 本块自足：造一条文明礼仪监督员的扣分 + 一条德育主任的扣分作对比
+    const stuT = await login('s1001', '123456')
+    await $fetch('/api/records', { method: 'POST', ...auth(stuT), body: { class_id: 1, type: 'subtract', score: 1, reason: 'E2E监督员扣分-recorder_role' } })
+    const moralT = await login('moral', '123456')
+    await $fetch('/api/records', { method: 'POST', ...auth(moralT), body: { class_id: 1, type: 'subtract', score: 1, reason: 'E2E德育主任扣分-recorder_role' } })
+
+    const stuOnly: any[] = await $fetch('/api/records?recorder_role=student&limit=10000', auth(mgrT))
+    expect(stuOnly.length).toBeGreaterThan(0)
+    expect(stuOnly.every((r: any) => r.recorder_role === 'student')).toBe(true)
+    // 对比：全部记录里一定有非 student 录入的（验证过滤器真的过滤了）
+    const all: any[] = await $fetch('/api/records?limit=10000', auth(adminT))
+    expect(all.some((r: any) => r.recorder_role !== 'student')).toBe(true)
+
+    const stuSub: any[] = await $fetch('/api/records?recorder_role=student&type=subtract&limit=10000', auth(mgrT))
+    expect(stuSub.length).toBeGreaterThan(0)
+    expect(stuSub.every((r: any) => r.recorder_role === 'student' && r.type === 'subtract')).toBe(true)
+    expect(stuSub.every((r: any) => r.score < 0)).toBe(true)
+  })
+
   it('统计可按自定义日期区间查询（与管理员同口径）', async () => {
     const adminT = await login('admin', 'admin123')
     const r: any = await $fetch('/api/stats/summary?from=2026-01-01&to=2026-12-31', auth(mgrT))
